@@ -2369,3 +2369,1106 @@ Recall is usually the primary metric for selecting HNSW parameters.
 
 # Improvement : "Crash-safe insertion or copy-on-write graph snapshots."
 
+There are two related problems:
+
+1. **Exception-safe insertion:** an exception during `Add` must not leave the in-memory graph half-modified.
+2. **Crash-safe insertion:** a process or machine crash must not leave the persisted index half-written.
+
+A practical solution is **copy-on-write snapshots**:
+
+```text
+Current snapshot A
+      │
+      ├─ readers continue using A
+      │
+      └─ writer clones A → modifies clone B → persists B
+                                             │
+                                             └─ atomically publishes B
+```
+
+The original snapshot is never mutated. If building or saving the new snapshot fails, the old snapshot remains active. After the new snapshot has been durably written, `Interlocked.Exchange` atomically publishes its reference; `Volatile.Read` gives readers the appropriate memory-ordering guarantees. [Microsoft Learn](https://learn.microsoft.com/en-us/dotnet/api/system.threading.interlocked.exchange?view=net-10.0\&utm_source=chatgpt.com)
+
+The trade-off is significant: cloning an entire HNSW index for every insertion is expensive. This implementation prioritizes correctness and is best used with **batched mutations**.
+
+# `CrashSafeHnswStore<T>`
+
+This wrapper uses the persistence support already added to `HnswIndex<T>`.
+
+```csharp
+using System.Threading;
+
+namespace VectorSearch;
+
+/// <summary>
+/// Provides copy-on-write, crash-safe publication of HNSW snapshots.
+///
+/// Readers use immutable published generations. Writers clone the current
+/// generation, apply mutations to the clone, persist it, and then atomically
+/// publish it.
+/// </summary>
+public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
+{
+    private readonly string _snapshotPath;
+    private readonly IDistanceMetric _distanceMetric;
+    private readonly IVectorPreprocessor _vectorPreprocessor;
+    private readonly IHnswValueCodec<T> _valueCodec;
+    private readonly HnswLoadLimits? _loadLimits;
+
+    private readonly SemaphoreSlim _writerGate = new(1, 1);
+
+    private SnapshotHolder _current;
+    private int _disposed;
+
+    private CrashSafeHnswStore(
+        string snapshotPath,
+        HnswIndex<T> initialIndex,
+        IDistanceMetric distanceMetric,
+        IVectorPreprocessor vectorPreprocessor,
+        IHnswValueCodec<T> valueCodec,
+        HnswLoadLimits? loadLimits)
+    {
+        _snapshotPath = snapshotPath;
+        _distanceMetric = distanceMetric;
+        _vectorPreprocessor = vectorPreprocessor;
+        _valueCodec = valueCodec;
+        _loadLimits = loadLimits;
+        _current = new SnapshotHolder(initialIndex);
+    }
+
+    public static CrashSafeHnswStore<T> OpenOrCreate(
+        string snapshotPath,
+        int dimensions,
+        IDistanceMetric distanceMetric,
+        IVectorPreprocessor vectorPreprocessor,
+        IHnswValueCodec<T> valueCodec,
+        HnswOptions? options = null,
+        HnswLoadLimits? loadLimits = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(snapshotPath);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimensions);
+        ArgumentNullException.ThrowIfNull(distanceMetric);
+        ArgumentNullException.ThrowIfNull(vectorPreprocessor);
+        ArgumentNullException.ThrowIfNull(valueCodec);
+
+        string fullPath = Path.GetFullPath(snapshotPath);
+        string? directory = Path.GetDirectoryName(fullPath);
+
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            throw new ArgumentException(
+                "The snapshot path must have a parent directory.",
+                nameof(snapshotPath));
+        }
+
+        Directory.CreateDirectory(directory);
+
+        HnswIndex<T> index;
+
+        if (File.Exists(fullPath))
+        {
+            index = HnswIndex<T>.Load(
+                fullPath,
+                distanceMetric,
+                vectorPreprocessor,
+                valueCodec,
+                loadLimits);
+        }
+        else
+        {
+            index = new HnswIndex<T>(
+                dimensions,
+                distanceMetric,
+                options,
+                vectorPreprocessor);
+        }
+
+        return new CrashSafeHnswStore<T>(
+            fullPath,
+            index,
+            distanceMetric,
+            vectorPreprocessor,
+            valueCodec,
+            loadLimits);
+    }
+
+    public int Count
+    {
+        get
+        {
+            using SnapshotLease lease = AcquireSnapshot();
+            return lease.Index.Count;
+        }
+    }
+
+    public int ActiveCount
+    {
+        get
+        {
+            using SnapshotLease lease = AcquireSnapshot();
+            return lease.Index.ActiveCount;
+        }
+    }
+
+    public IReadOnlyList<HnswSearchResult<T>> Search(
+        ReadOnlySpan<float> query,
+        int k,
+        int? efSearch = null)
+    {
+        ThrowIfDisposed();
+
+        using SnapshotLease lease = AcquireSnapshot();
+
+        return lease.Index.Search(
+            query,
+            k,
+            efSearch);
+    }
+
+    /// <summary>
+    /// Adds one value through a complete copy-on-write transaction.
+    ///
+    /// For high ingestion rates, prefer ApplyBatchAsync.
+    /// </summary>
+    public async ValueTask<int> AddAsync(
+        T value,
+        ReadOnlyMemory<float> vector,
+        CancellationToken cancellationToken = default)
+    {
+        int addedNodeId = -1;
+
+        await ApplyMutationAsync(
+            index =>
+            {
+                addedNodeId = index.Add(
+                    value,
+                    vector.Span);
+            },
+            cancellationToken);
+
+        return addedNodeId;
+    }
+
+    public async ValueTask<bool> DeleteAsync(
+        int nodeId,
+        CancellationToken cancellationToken = default)
+    {
+        bool deleted = false;
+
+        await ApplyMutationAsync(
+            index =>
+            {
+                deleted = index.Delete(nodeId);
+            },
+            cancellationToken);
+
+        return deleted;
+    }
+
+    public async ValueTask<bool> RestoreAsync(
+        int nodeId,
+        CancellationToken cancellationToken = default)
+    {
+        bool restored = false;
+
+        await ApplyMutationAsync(
+            index =>
+            {
+                restored = index.Restore(nodeId);
+            },
+            cancellationToken);
+
+        return restored;
+    }
+
+    /// <summary>
+    /// Applies several mutations to one cloned graph and publishes them
+    /// together as a single transaction.
+    /// </summary>
+    public ValueTask ApplyBatchAsync(
+        Action<HnswIndex<T>> mutations,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mutations);
+
+        return ApplyMutationAsync(
+            mutations,
+            cancellationToken);
+    }
+
+    private async ValueTask ApplyMutationAsync(
+        Action<HnswIndex<T>> mutation,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(mutation);
+
+        await _writerGate.WaitAsync(cancellationToken);
+
+        HnswIndex<T>? candidate = null;
+
+        try
+        {
+            ThrowIfDisposed();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using SnapshotLease currentLease =
+                AcquireSnapshot();
+
+            candidate = CloneIndex(
+                currentLease.Index,
+                cancellationToken);
+
+            // All graph mutations happen only on the unpublished candidate.
+            mutation(candidate);
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // The candidate is persisted before it becomes visible to
+            // in-memory readers.
+            PersistCandidate(
+                candidate,
+                cancellationToken);
+
+            var newHolder =
+                new SnapshotHolder(candidate);
+
+            candidate = null;
+
+            // Publish the fully constructed generation in one atomic step.
+            SnapshotHolder previous =
+                Interlocked.Exchange(
+                    ref _current,
+                    newHolder);
+
+            // Existing readers may still hold the previous generation.
+            // It is disposed after the final lease is released.
+            previous.Retire();
+        }
+        finally
+        {
+            candidate?.Dispose();
+            _writerGate.Release();
+        }
+    }
+
+    private HnswIndex<T> CloneIndex(
+        HnswIndex<T> source,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Reuse the existing explicit binary format to produce an exact
+        // graph clone, including levels, edges, tombstones, and PRNG state.
+        using var buffer = new MemoryStream();
+
+        source.Save(
+            buffer,
+            _valueCodec,
+            leaveOpen: true);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        buffer.Position = 0;
+
+        return HnswIndex<T>.Load(
+            buffer,
+            _distanceMetric,
+            _vectorPreprocessor,
+            _valueCodec,
+            _loadLimits,
+            leaveOpen: true);
+    }
+
+    private void PersistCandidate(
+        HnswIndex<T> candidate,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        string directory =
+            Path.GetDirectoryName(_snapshotPath)
+            ?? throw new InvalidOperationException(
+                "The snapshot path has no parent directory.");
+
+        string fileName =
+            Path.GetFileName(_snapshotPath);
+
+        string temporaryPath = Path.Combine(
+            directory,
+            $".{fileName}.{Guid.NewGuid():N}.tmp");
+
+        string backupPath = Path.Combine(
+            directory,
+            $".{fileName}.backup");
+
+        try
+        {
+            using (var stream = new FileStream(
+                       temporaryPath,
+                       FileMode.CreateNew,
+                       FileAccess.Write,
+                       FileShare.None,
+                       bufferSize: 1024 * 1024,
+                       options: FileOptions.SequentialScan))
+            {
+                candidate.Save(
+                    stream,
+                    _valueCodec,
+                    leaveOpen: true);
+
+                // Ask the operating system to flush file contents and
+                // metadata before publication.
+                stream.Flush(flushToDisk: true);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            ReplaceSnapshotFile(
+                temporaryPath,
+                _snapshotPath,
+                backupPath);
+        }
+        finally
+        {
+            TryDeleteFile(temporaryPath);
+        }
+    }
+
+    private static void ReplaceSnapshotFile(
+        string temporaryPath,
+        string destinationPath,
+        string backupPath)
+    {
+        if (!File.Exists(destinationPath))
+        {
+            // Both paths are in the same directory so this remains on the
+            // same filesystem.
+            File.Move(
+                temporaryPath,
+                destinationPath);
+
+            return;
+        }
+
+        TryDeleteFile(backupPath);
+
+        try
+        {
+            File.Replace(
+                temporaryPath,
+                destinationPath,
+                backupPath,
+                ignoreMetadataErrors: false);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            // Less robust fallback for filesystems/platforms without
+            // File.Replace support.
+            File.Move(
+                temporaryPath,
+                destinationPath,
+                overwrite: true);
+        }
+    }
+
+    private SnapshotLease AcquireSnapshot()
+    {
+        ThrowIfDisposed();
+
+        while (true)
+        {
+            SnapshotHolder holder =
+                Volatile.Read(ref _current);
+
+            if (holder.TryAcquire())
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    holder.Release();
+                    ThrowIfDisposed();
+                }
+
+                return new SnapshotLease(holder);
+            }
+
+            // The generation was retired between reading its reference and
+            // acquiring its lease. Retry against the newly published one.
+            Thread.Yield();
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Cleanup failures should not hide the original operation error.
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(
+            Volatile.Read(ref _disposed) != 0,
+            this);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(
+                ref _disposed,
+                1) != 0)
+        {
+            return;
+        }
+
+        await _writerGate.WaitAsync();
+
+        try
+        {
+            SnapshotHolder holder =
+                Volatile.Read(ref _current);
+
+            holder.Retire();
+        }
+        finally
+        {
+            _writerGate.Release();
+            _writerGate.Dispose();
+        }
+    }
+
+    private sealed class SnapshotHolder
+    {
+        private readonly HnswIndex<T> _index;
+
+        private int _leaseCount;
+        private int _retired;
+        private int _disposed;
+
+        public SnapshotHolder(HnswIndex<T> index)
+        {
+            ArgumentNullException.ThrowIfNull(index);
+            _index = index;
+        }
+
+        public HnswIndex<T> Index => _index;
+
+        public bool TryAcquire()
+        {
+            if (Volatile.Read(ref _retired) != 0)
+            {
+                return false;
+            }
+
+            Interlocked.Increment(ref _leaseCount);
+
+            // Retirement might have happened immediately after the first
+            // check. Undo the lease in that case.
+            if (Volatile.Read(ref _retired) == 0)
+            {
+                return true;
+            }
+
+            Release();
+            return false;
+        }
+
+        public void Release()
+        {
+            int remaining =
+                Interlocked.Decrement(
+                    ref _leaseCount);
+
+            if (remaining < 0)
+            {
+                throw new InvalidOperationException(
+                    "Snapshot lease count became negative.");
+            }
+
+            if (remaining == 0 &&
+                Volatile.Read(ref _retired) != 0)
+            {
+                DisposeIndex();
+            }
+        }
+
+        public void Retire()
+        {
+            if (Interlocked.Exchange(
+                    ref _retired,
+                    1) != 0)
+            {
+                return;
+            }
+
+            if (Volatile.Read(ref _leaseCount) == 0)
+            {
+                DisposeIndex();
+            }
+        }
+
+        private void DisposeIndex()
+        {
+            if (Interlocked.Exchange(
+                    ref _disposed,
+                    1) == 0)
+            {
+                _index.Dispose();
+            }
+        }
+    }
+
+    private sealed class SnapshotLease : IDisposable
+    {
+        private SnapshotHolder? _holder;
+
+        public SnapshotLease(
+            SnapshotHolder holder)
+        {
+            _holder = holder;
+        }
+
+        public HnswIndex<T> Index =>
+            _holder?.Index
+            ?? throw new ObjectDisposedException(
+                nameof(SnapshotLease));
+
+        public void Dispose()
+        {
+            SnapshotHolder? holder =
+                Interlocked.Exchange(
+                    ref _holder,
+                    null);
+
+            holder?.Release();
+        }
+    }
+}
+```
+
+# Usage
+
+```csharp
+IHnswValueCodec<MyDocument> codec =
+    new JsonValueCodec<MyDocument>(
+        ApplicationJsonContext.Default.MyDocument);
+
+await using var store =
+    CrashSafeHnswStore<MyDocument>.OpenOrCreate(
+        snapshotPath: "data/documents.hnsw",
+        dimensions: 768,
+        distanceMetric:
+            new NormalizedCosineDistance(),
+        vectorPreprocessor:
+            UnitLengthVectorPreprocessor.Instance,
+        valueCodec: codec,
+        options: new HnswOptions
+        {
+            M = 16,
+            EfConstruction = 200,
+            DefaultEfSearch = 100,
+            RandomSeed = 42
+        });
+```
+
+Insert one document:
+
+```csharp
+var document = new MyDocument(
+    DocumentId: "document-123",
+    Title: "Copy-on-write HNSW snapshots");
+
+int nodeId = await store.AddAsync(
+    document,
+    embedding);
+```
+
+Searches continue using the previously published snapshot while the next snapshot is being constructed:
+
+```csharp
+IReadOnlyList<HnswSearchResult<MyDocument>> results =
+    store.Search(
+        queryEmbedding,
+        k: 10,
+        efSearch: 100);
+```
+
+# Batch insertion
+
+Cloning the whole index for every vector is generally too expensive. Batch many mutations into a single snapshot:
+
+```csharp
+var pendingDocuments =
+    new List<(MyDocument Document, float[] Embedding)>
+    {
+        (
+            new MyDocument("doc-1", "First"),
+            embedding1
+        ),
+        (
+            new MyDocument("doc-2", "Second"),
+            embedding2
+        ),
+        (
+            new MyDocument("doc-3", "Third"),
+            embedding3
+        )
+    };
+
+await store.ApplyBatchAsync(
+    index =>
+    {
+        foreach (var item in pendingDocuments)
+        {
+            index.Add(
+                item.Document,
+                item.Embedding);
+        }
+    });
+```
+
+The entire batch is visible at once. If any insertion or persistence operation fails, none of the batch is published.
+
+# Failure behavior
+
+The operation order is deliberate:
+
+```text
+1. Acquire current snapshot
+2. Clone it
+3. Modify the clone
+4. Write clone to temporary file
+5. Flush temporary file
+6. Replace the persisted snapshot
+7. Atomically publish the in-memory snapshot
+8. Retire the old snapshot
+```
+
+Therefore:
+
+| Failure point | Outcome |
+|---|---|
+| Cloning fails | Old snapshot remains active |
+| Mutation fails | Old snapshot remains active |
+| Temporary-file write fails | Old snapshot remains active |
+| Checksum or serialization fails | Old snapshot remains active |
+| File replacement fails | Old snapshot remains active |
+| Crash before replacement | Restart loads old snapshot |
+| Crash after replacement | Restart loads new snapshot |
+| Exception before in-memory exchange | Current process still uses old snapshot |
+| Successful exchange | New readers use new snapshot |
+| Existing readers | Finish safely on old snapshot |
+
+`File.Replace` replaces the destination and can retain a backup file; .NET documents it as replacing one file with another and optionally creating a backup. [Microsoft Learn](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace?view=net-10.0\&utm_source=chatgpt.com)
+
+# Recovery from a backup
+
+The implementation retains:
+
+```text
+documents.hnsw
+.documents.hnsw.backup
+```
+
+You can add recovery during startup:
+
+```csharp
+public static string ResolveSnapshotPath(
+    string primaryPath)
+{
+    string fullPrimary =
+        Path.GetFullPath(primaryPath);
+
+    string directory =
+        Path.GetDirectoryName(fullPrimary)
+        ?? throw new ArgumentException(
+            "The path has no parent directory.",
+            nameof(primaryPath));
+
+    string backupPath = Path.Combine(
+        directory,
+        $".{Path.GetFileName(fullPrimary)}.backup");
+
+    if (File.Exists(fullPrimary))
+    {
+        return fullPrimary;
+    }
+
+    if (File.Exists(backupPath))
+    {
+        File.Move(
+            backupPath,
+            fullPrimary);
+
+        return fullPrimary;
+    }
+
+    return fullPrimary;
+}
+```
+
+Use the resolved path before `OpenOrCreate`.
+
+# Important limitations
+
+This is **snapshot crash safety**, not an efficient high-throughput transaction engine.
+
+Its costs are:
+
+- complete graph cloning,
+- temporary memory roughly equal to another index,
+- complete snapshot serialization,
+- temporary disk space for the replacement file,
+- one serialized writer.
+
+For sustained ingestion, the typical next design is:
+
+```text
+Immutable HNSW snapshot
+        +
+write-ahead log of additions/deletions
+        +
+small mutable delta index
+        +
+periodic snapshot compaction
+```
+
+That avoids copying the complete graph for every batch while preserving recovery guarantees. Also, filesystem replacement and metadata durability have platform- and filesystem-specific details; keeping temporary and destination files in the same directory avoids an accidental cross-filesystem move, while `Flush(true)` requests that buffered data be flushed before publication.
+
+# Best way to add a lot of document in the store when building the index before production usage (mostly read operation)
+
+For a large initial build, do **not** call `CrashSafeHnswStore.AddAsync` for every document. That would clone and persist the entire index for each insertion.
+
+The best pattern is:
+
+1. Build a plain `HnswIndex<T>` offline.
+2. Add all documents directly.
+3. Save one final snapshot.
+4. Open that snapshot through `CrashSafeHnswStore<T>` for production reads.
+5. Use copy-on-write batches only for later incremental updates.
+
+## Offline bulk builder
+
+```csharp
+public static class HnswBulkBuilder
+{
+    public static void Build<T>(
+        string destinationPath,
+        int dimensions,
+        IEnumerable<(T Value, float[] Vector)> documents,
+        IDistanceMetric distanceMetric,
+        IVectorPreprocessor vectorPreprocessor,
+        IHnswValueCodec<T> valueCodec,
+        HnswOptions options,
+        Action<int>? progress = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        ArgumentNullException.ThrowIfNull(documents);
+        ArgumentNullException.ThrowIfNull(distanceMetric);
+        ArgumentNullException.ThrowIfNull(vectorPreprocessor);
+        ArgumentNullException.ThrowIfNull(valueCodec);
+        ArgumentNullException.ThrowIfNull(options);
+
+        using var index = new HnswIndex<T>(
+            dimensions,
+            distanceMetric,
+            options,
+            vectorPreprocessor);
+
+        int count = 0;
+
+        foreach ((T value, float[] vector) in documents)
+        {
+            index.Add(value, vector);
+
+            count++;
+
+            if (count % 10_000 == 0)
+            {
+                progress?.Invoke(count);
+            }
+        }
+
+        index.Save(destinationPath, valueCodec);
+
+        progress?.Invoke(count);
+    }
+}
+```
+
+Usage:
+
+```csharp
+IHnswValueCodec<MyDocument> codec =
+    new JsonValueCodec<MyDocument>(
+        ApplicationJsonContext.Default.MyDocument);
+
+var options = new HnswOptions
+{
+    M = 16,
+    EfConstruction = 300,
+    DefaultEfSearch = 100,
+    RandomSeed = 42
+};
+
+HnswBulkBuilder.Build(
+    destinationPath: "data/documents.hnsw",
+    dimensions: 768,
+    documents: LoadDocumentsAndEmbeddings(),
+    distanceMetric: new NormalizedCosineDistance(),
+    vectorPreprocessor:
+        UnitLengthVectorPreprocessor.Instance,
+    valueCodec: codec,
+    options: options,
+    progress: count =>
+        Console.WriteLine($"Indexed {count:N0} documents."));
+```
+
+The input could be streamed from a database or file:
+
+```csharp
+static IEnumerable<(MyDocument Value, float[] Vector)>
+    LoadDocumentsAndEmbeddings()
+{
+    foreach (DatabaseRecord record in ReadDatabaseRecords())
+    {
+        yield return (
+            new MyDocument(
+                record.DocumentId,
+                record.Title),
+            record.Embedding);
+    }
+}
+```
+
+This avoids keeping all input documents in memory at once.
+
+## Publish after building
+
+Build to a temporary or versioned path:
+
+```csharp
+string versionedPath =
+    $"data/documents-{DateTime.UtcNow:yyyyMMddHHmmss}.hnsw";
+
+HnswBulkBuilder.Build(
+    versionedPath,
+    dimensions: 768,
+    documents: LoadDocumentsAndEmbeddings(),
+    distanceMetric: new NormalizedCosineDistance(),
+    vectorPreprocessor:
+        UnitLengthVectorPreprocessor.Instance,
+    valueCodec: codec,
+    options: options);
+```
+
+Validate it before publishing:
+
+```csharp
+using (HnswIndex<MyDocument> validationIndex =
+       HnswIndex<MyDocument>.Load(
+           versionedPath,
+           new NormalizedCosineDistance(),
+           UnitLengthVectorPreprocessor.Instance,
+           codec))
+{
+    Console.WriteLine(
+        $"Validated {validationIndex.ActiveCount:N0} documents.");
+
+    IReadOnlyList<HnswSearchResult<MyDocument>> results =
+        validationIndex.Search(
+            testQueryEmbedding,
+            k: 10);
+
+    if (results.Count == 0)
+    {
+        throw new InvalidOperationException(
+            "The validation query returned no results.");
+    }
+}
+```
+
+Then atomically promote it:
+
+```csharp
+static void PublishSnapshot(
+    string builtPath,
+    string productionPath)
+{
+    string fullProductionPath =
+        Path.GetFullPath(productionPath);
+
+    string? directory =
+        Path.GetDirectoryName(fullProductionPath);
+
+    if (string.IsNullOrEmpty(directory))
+    {
+        throw new ArgumentException(
+            "Production path must have a parent directory.",
+            nameof(productionPath));
+    }
+
+    Directory.CreateDirectory(directory);
+
+    string stagingPath = Path.Combine(
+        directory,
+        $".{Path.GetFileName(productionPath)}." +
+        $"{Guid.NewGuid():N}.staging");
+
+    File.Copy(
+        builtPath,
+        stagingPath,
+        overwrite: false);
+
+    using (var stream = new FileStream(
+               stagingPath,
+               FileMode.Open,
+               FileAccess.ReadWrite,
+               FileShare.None))
+    {
+        stream.Flush(flushToDisk: true);
+    }
+
+    if (File.Exists(fullProductionPath))
+    {
+        string backupPath =
+            fullProductionPath + ".backup";
+
+        File.Replace(
+            stagingPath,
+            fullProductionPath,
+            backupPath,
+            ignoreMetadataErrors: false);
+    }
+    else
+    {
+        File.Move(
+            stagingPath,
+            fullProductionPath);
+    }
+}
+```
+
+```csharp
+PublishSnapshot(
+    versionedPath,
+    "data/documents.hnsw");
+```
+
+## Open it for production
+
+```csharp
+await using var store =
+    CrashSafeHnswStore<MyDocument>.OpenOrCreate(
+        snapshotPath: "data/documents.hnsw",
+        dimensions: 768,
+        distanceMetric:
+            new NormalizedCosineDistance(),
+        vectorPreprocessor:
+            UnitLengthVectorPreprocessor.Instance,
+        valueCodec: codec,
+        options: options);
+```
+
+At this point, the workload can be mostly reads:
+
+```csharp
+IReadOnlyList<HnswSearchResult<MyDocument>> results =
+    store.Search(
+        queryEmbedding,
+        k: 10,
+        efSearch: 100);
+```
+
+## For sharded indexes
+
+Build each shard independently. This is the easiest way to parallelize the initial build.
+
+```csharp
+public static async Task BuildShardsAsync<T>(
+    int shardCount,
+    int dimensions,
+    IReadOnlyList<IEnumerable<(T Value, float[] Vector)>>
+        shardDocuments,
+    Func<int, string> pathFactory,
+    IDistanceMetric distanceMetric,
+    IVectorPreprocessor vectorPreprocessor,
+    IHnswValueCodec<T> valueCodec,
+    Func<int, HnswOptions> optionsFactory,
+    CancellationToken cancellationToken = default)
+{
+    if (shardDocuments.Count != shardCount)
+    {
+        throw new ArgumentException(
+            "One document sequence is required per shard.",
+            nameof(shardDocuments));
+    }
+
+    await Parallel.ForEachAsync(
+        Enumerable.Range(0, shardCount),
+        new ParallelOptions
+        {
+            MaxDegreeOfParallelism =
+                Math.Min(
+                    shardCount,
+                    Environment.ProcessorCount),
+            CancellationToken = cancellationToken
+        },
+        (shardIndex, _) =>
+        {
+            HnswBulkBuilder.Build(
+                pathFactory(shardIndex),
+                dimensions,
+                shardDocuments[shardIndex],
+                distanceMetric,
+                vectorPreprocessor,
+                valueCodec,
+                optionsFactory(shardIndex));
+
+            return ValueTask.CompletedTask;
+        });
+}
+```
+
+Each individual HNSW index should generally be built by one writer, but separate shards can be constructed concurrently.
+
+## Recommended production workflow
+
+```text
+Export documents and embeddings
+        ↓
+Partition into shards
+        ↓
+Build each HNSW index offline
+        ↓
+Save each snapshot once
+        ↓
+Load and run validation queries
+        ↓
+Run recall benchmark
+        ↓
+Atomically publish snapshots
+        ↓
+Start or reload production readers
+```
+
+For the initial build, set `EfConstruction` higher than you might for continuous ingestion because build latency matters less than graph quality:
+
+```csharp
+new HnswOptions
+{
+    M = 16,
+    EfConstruction = 300,
+    DefaultEfSearch = 100
+}
+```
+
+The exact values should come from your recall benchmark. The central principle is: **construct once, validate once, persist once, then serve many reads.**
+

@@ -118,8 +118,7 @@ public static class HnswBulkBuilder
     public static async Task BuildShardsAsync<T>(
         int shardCount,
         int dimensions,
-        IReadOnlyList<IEnumerable<(T Value, float[] Vector)>>
-            shardDocuments,
+        IReadOnlyList<IEnumerable<(T Value, float[] Vector)>> shardDocuments,
         Func<int, string> pathFactory,
         IDistanceMetric distanceMetric,
         IVectorPreprocessor vectorPreprocessor,
