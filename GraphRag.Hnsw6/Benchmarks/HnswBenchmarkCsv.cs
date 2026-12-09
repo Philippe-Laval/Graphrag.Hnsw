@@ -5,6 +5,11 @@ using System.Globalization;
 
 namespace GraphRag.Hnsw6.Benchmarks;
 
+/// <summary>
+/// Provides functionality to write HNSW benchmark results to a CSV file.
+/// </summary>
+/// <remarks>Writes a fixed header and one row per result using invariant-culture numeric formatting and UTF-8
+/// encoding without a BOM.</remarks>
 public static class HnswBenchmarkCsv
 {
     public static void Write(
@@ -20,6 +25,7 @@ public static class HnswBenchmarkCsv
             new UTF8Encoding(
                 encoderShouldEmitUTF8Identifier: false));
 
+        // Write the CSV header
         writer.WriteLine(
             "M,EfConstruction,EfSearch," +
             "DatasetSize,QueryCount,K," +
@@ -29,6 +35,7 @@ public static class HnswBenchmarkCsv
             "QueriesPerSecond,ConstructionSeconds," +
             "ApproximateManagedBytes");
 
+        // Write each benchmark result as a CSV row
         foreach (HnswBenchmarkResult result in results)
         {
             HnswBenchmarkConfiguration configuration =

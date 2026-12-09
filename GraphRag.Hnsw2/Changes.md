@@ -1,4 +1,6 @@
-﻿Yes. The cleanest design is to persist the graph separately from application-specific values, using a pluggable codec for `T`.
+﻿# Persistence with an explicit, versioned binary format
+
+The cleanest design is to persist the graph separately from application-specific values, using a pluggable codec for `T`.
 
 The format below provides:
 

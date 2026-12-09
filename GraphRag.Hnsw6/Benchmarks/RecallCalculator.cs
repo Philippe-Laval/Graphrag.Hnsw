@@ -10,6 +10,15 @@ namespace GraphRag.Hnsw6.Benchmarks;
 /// </summary>
 public static class RecallCalculator
 {
+    /// <summary>
+    /// Computes recall at the top-k cutoff by comparing approximate results against the top-k exact results using
+    /// vector identifiers.
+    /// </summary>
+    /// <param name="exactResults">Exact nearest-neighbor results ordered by relevance.</param>
+    /// <param name="approximateResults">Approximate nearest-neighbor results ordered by relevance.</param>
+    /// <param name="k">Number of leading results to evaluate; must be greater than zero.</param>
+    /// <returns>The fraction of top-k exact vector identifiers found in the evaluated approximate results; returns 1.0 when no
+    /// exact results are available within the cutoff.</returns>
     public static double RecallAtK(
         IReadOnlyList<ExactSearchResult> exactResults,
         IReadOnlyList<HnswSearchResult<BenchmarkDocument>> approximateResults,

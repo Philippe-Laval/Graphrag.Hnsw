@@ -1,4 +1,6 @@
-﻿Add `System.Numerics`:
+﻿# Improvement could be  "SIMD-accelerated distance calculations, using System.Numerics.Vector<T>"
+
+Add `System.Numerics`:
 
 ```csharp
 using System.Numerics;
@@ -621,3 +623,447 @@ UnitLengthVectorPreprocessor.Instance
 ```
 
 That reduces every cosine-distance evaluation to a SIMD dot product plus a subtraction.
+
+## Versioning
+
+Update the persistence format from version `2` to version `3`, write the preprocessor ID immediately after the distance metric ID, and validate it during loading.
+
+## 1. Update the persistence version
+
+Replace:
+
+```csharp
+private const uint PersistenceVersion = 2;
+private const uint MinimumSupportedPersistenceVersion = 1;
+```
+
+with:
+
+```csharp
+private const uint PersistenceVersion = 3;
+private const uint MinimumSupportedPersistenceVersion = 1;
+```
+
+## 2. Add `PersistentId` to the preprocessor interface
+
+```csharp
+public interface IVectorPreprocessor
+{
+    string PersistentId { get; }
+
+    void Process(Span<float> vector);
+}
+```
+
+Implement it on the existing preprocessors:
+
+```csharp
+public sealed class NoOpVectorPreprocessor : IVectorPreprocessor
+{
+    public static NoOpVectorPreprocessor Instance { get; } = new();
+
+    public string PersistentId => "none-v1";
+
+    private NoOpVectorPreprocessor()
+    {
+    }
+
+    public void Process(Span<float> vector)
+    {
+    }
+}
+
+public sealed class UnitLengthVectorPreprocessor : IVectorPreprocessor
+{
+    public static UnitLengthVectorPreprocessor Instance { get; } = new();
+
+    public string PersistentId => "unit-length-v1";
+
+    private UnitLengthVectorPreprocessor()
+    {
+    }
+
+    public void Process(Span<float> vector)
+    {
+        VectorNormalization.NormalizeInPlace(vector);
+    }
+}
+```
+
+## 3. Write the preprocessor ID in `Save`
+
+Find this section:
+
+```csharp
+writer.WriteString(_distanceMetric.PersistentId);
+
+writer.WriteInt32(_dimensions);
+```
+
+Change it to:
+
+```csharp
+writer.WriteString(_distanceMetric.PersistentId);
+writer.WriteString(_vectorPreprocessor.PersistentId);
+
+writer.WriteInt32(_dimensions);
+```
+
+The relevant part of `Save` should now look like this:
+
+```csharp
+writer.WriteBytes(PersistenceMagic);
+writer.WriteUInt32(PersistenceVersion);
+writer.WriteUInt32(PersistenceFlags);
+
+writer.WriteString(_distanceMetric.PersistentId);
+writer.WriteString(_vectorPreprocessor.PersistentId);
+
+writer.WriteInt32(_dimensions);
+writer.WriteInt32(_options.M);
+writer.WriteInt32(_options.EfConstruction);
+writer.WriteInt32(_options.DefaultEfSearch);
+writer.WriteInt32(_options.MaximumLevel);
+writer.WriteInt32(_options.RandomSeed);
+```
+
+## 4. Update the `Load` signatures
+
+Add an `IVectorPreprocessor` parameter to the stream overload:
+
+```csharp
+public static HnswIndex<T> Load(
+    Stream source,
+    IDistanceMetric distanceMetric,
+    IVectorPreprocessor vectorPreprocessor,
+    IHnswValueCodec<T> valueCodec,
+    HnswLoadLimits? limits = null,
+    bool leaveOpen = false)
+```
+
+Add validation near the beginning:
+
+```csharp
+ArgumentNullException.ThrowIfNull(source);
+ArgumentNullException.ThrowIfNull(distanceMetric);
+ArgumentNullException.ThrowIfNull(vectorPreprocessor);
+ArgumentNullException.ThrowIfNull(valueCodec);
+```
+
+Update the file-path overload too:
+
+```csharp
+public static HnswIndex<T> Load(
+    string path,
+    IDistanceMetric distanceMetric,
+    IVectorPreprocessor vectorPreprocessor,
+    IHnswValueCodec<T> valueCodec,
+    HnswLoadLimits? limits = null)
+```
+
+And pass it through:
+
+```csharp
+return Load(
+    stream,
+    distanceMetric,
+    vectorPreprocessor,
+    valueCodec,
+    limits,
+    leaveOpen: false);
+```
+
+## 5. Read and validate the preprocessor ID
+
+Version 1 and version 2 files do not contain a preprocessor ID. Treat them as using `"none-v1"`.
+
+Find the distance metric validation:
+
+```csharp
+string persistedMetricId = reader.ReadString(
+    limits.MaximumMetricIdBytes);
+
+if (!string.Equals(
+        persistedMetricId,
+        distanceMetric.PersistentId,
+        StringComparison.Ordinal))
+{
+    throw new InvalidDataException(
+        $"The index uses distance metric " +
+        $"'{persistedMetricId}', but " +
+        $"'{distanceMetric.PersistentId}' was provided.");
+}
+```
+
+Add this immediately afterward:
+
+```csharp
+string persistedPreprocessorId = version >= 3
+    ? reader.ReadString(limits.MaximumPreprocessorIdBytes)
+    : NoOpVectorPreprocessor.Instance.PersistentId;
+
+if (!string.Equals(
+        persistedPreprocessorId,
+        vectorPreprocessor.PersistentId,
+        StringComparison.Ordinal))
+{
+    throw new InvalidDataException(
+        $"The index uses vector preprocessor " +
+        $"'{persistedPreprocessorId}', but " +
+        $"'{vectorPreprocessor.PersistentId}' was provided.");
+}
+```
+
+Using a version check is essential. Reading a string unconditionally would misinterpret the `dimensions` field in version 1 and version 2 files as a string length.
+
+## 6. Add a load limit for the identifier
+
+Update `HnswLoadLimits`:
+
+```csharp
+public sealed record HnswLoadLimits
+{
+    public int MaximumNodes { get; init; } = 10_000_000;
+
+    public int MaximumDimensions { get; init; } = 65_536;
+
+    public int MaximumValueBytes { get; init; } =
+        16 * 1024 * 1024;
+
+    public int MaximumMetricIdBytes { get; init; } = 1_024;
+
+    public int MaximumPreprocessorIdBytes { get; init; } = 1_024;
+
+    public int MaximumConnectionsPerLayer { get; init; } =
+        1_000_000;
+
+    internal void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaximumNodes);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaximumDimensions);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaximumValueBytes);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaximumMetricIdBytes);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaximumPreprocessorIdBytes);
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
+            MaximumConnectionsPerLayer);
+    }
+}
+```
+
+## 7. Construct the loaded index with the preprocessor
+
+Find:
+
+```csharp
+var index = new HnswIndex<T>(
+    dimensions,
+    distanceMetric,
+    options)
+{
+    _randomState = randomState,
+    _entryPointId = entryPointId,
+    _maxLevel = maxLevel
+};
+```
+
+Change it to:
+
+```csharp
+var index = new HnswIndex<T>(
+    dimensions,
+    distanceMetric,
+    options,
+    vectorPreprocessor)
+{
+    _randomState = randomState,
+    _entryPointId = entryPointId,
+    _maxLevel = maxLevel
+};
+```
+
+## 8. Full relevant `Load` header section
+
+The combined code should look like this:
+
+```csharp
+public static HnswIndex<T> Load(
+    Stream source,
+    IDistanceMetric distanceMetric,
+    IVectorPreprocessor vectorPreprocessor,
+    IHnswValueCodec<T> valueCodec,
+    HnswLoadLimits? limits = null,
+    bool leaveOpen = false)
+{
+    ArgumentNullException.ThrowIfNull(source);
+    ArgumentNullException.ThrowIfNull(distanceMetric);
+    ArgumentNullException.ThrowIfNull(vectorPreprocessor);
+    ArgumentNullException.ThrowIfNull(valueCodec);
+
+    if (!source.CanRead)
+    {
+        throw new ArgumentException(
+            "The source stream must be readable.",
+            nameof(source));
+    }
+
+    limits ??= new HnswLoadLimits();
+    limits.Validate();
+
+    using var reader = new HnswBinaryReader(
+        source,
+        leaveOpen);
+
+    byte[] magic = reader.ReadBytes(
+        PersistenceMagic.Length);
+
+    if (!magic.AsSpan().SequenceEqual(PersistenceMagic))
+    {
+        throw new InvalidDataException(
+            "The stream is not an HNSW index.");
+    }
+
+    uint version = reader.ReadUInt32();
+
+    if (version < MinimumSupportedPersistenceVersion ||
+        version > PersistenceVersion)
+    {
+        throw new NotSupportedException(
+            $"HNSW persistence version {version} is not supported. " +
+            $"Supported versions are " +
+            $"{MinimumSupportedPersistenceVersion} through " +
+            $"{PersistenceVersion}.");
+    }
+
+    uint flags = reader.ReadUInt32();
+
+    if (flags != PersistenceFlags)
+    {
+        throw new NotSupportedException(
+            $"Unsupported HNSW persistence flags: 0x{flags:X8}.");
+    }
+
+    string persistedMetricId = reader.ReadString(
+        limits.MaximumMetricIdBytes);
+
+    if (!string.Equals(
+            persistedMetricId,
+            distanceMetric.PersistentId,
+            StringComparison.Ordinal))
+    {
+        throw new InvalidDataException(
+            $"The index uses distance metric " +
+            $"'{persistedMetricId}', but " +
+            $"'{distanceMetric.PersistentId}' was provided.");
+    }
+
+    string persistedPreprocessorId = version >= 3
+        ? reader.ReadString(
+            limits.MaximumPreprocessorIdBytes)
+        : NoOpVectorPreprocessor.Instance.PersistentId;
+
+    if (!string.Equals(
+            persistedPreprocessorId,
+            vectorPreprocessor.PersistentId,
+            StringComparison.Ordinal))
+    {
+        throw new InvalidDataException(
+            $"The index uses vector preprocessor " +
+            $"'{persistedPreprocessorId}', but " +
+            $"'{vectorPreprocessor.PersistentId}' was provided.");
+    }
+
+    int dimensions = reader.ReadInt32();
+
+    // Continue reading options and nodes...
+```
+
+## 9. Updated path overload
+
+```csharp
+public static HnswIndex<T> Load(
+    string path,
+    IDistanceMetric distanceMetric,
+    IVectorPreprocessor vectorPreprocessor,
+    IHnswValueCodec<T> valueCodec,
+    HnswLoadLimits? limits = null)
+{
+    ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+    using var stream = new FileStream(
+        path,
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.Read,
+        bufferSize: 1024 * 1024,
+        options: FileOptions.SequentialScan);
+
+    return Load(
+        stream,
+        distanceMetric,
+        vectorPreprocessor,
+        valueCodec,
+        limits,
+        leaveOpen: false);
+}
+```
+
+## 10. Usage
+
+For normalized cosine:
+
+```csharp
+var metric = new NormalizedCosineDistance();
+var preprocessor =
+    UnitLengthVectorPreprocessor.Instance;
+var codec = new Utf8StringValueCodec();
+
+using var index = new HnswIndex<string>(
+    dimensions: 768,
+    distanceMetric: metric,
+    options: new HnswOptions(),
+    vectorPreprocessor: preprocessor);
+
+index.Save("vectors.hnsw", codec);
+
+using HnswIndex<string> loaded =
+    HnswIndex<string>.Load(
+        "vectors.hnsw",
+        metric,
+        preprocessor,
+        codec);
+```
+
+For older version 1 or 2 indexes, load with the no-op preprocessor:
+
+```csharp
+using HnswIndex<string> loaded =
+    HnswIndex<string>.Load(
+        "old-vectors.hnsw",
+        new CosineDistance(),
+        NoOpVectorPreprocessor.Instance,
+        new Utf8StringValueCodec());
+```
+
+The version 3 header now begins with:
+
+```text
+Magic
+Version
+Flags
+Distance metric ID
+Vector preprocessor ID
+Dimensions
+...
+```
+
+Do not add the field without incrementing the version, because that would make existing files parse incorrectly.

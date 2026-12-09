@@ -1,4 +1,6 @@
-﻿Below is a self-contained, in-memory HNSW implementation targeting **.NET 10 / C# 14**. It follows the core HNSW design: randomly assigned hierarchical levels, greedy traversal on upper layers, `efConstruction` candidate exploration during insertion, and configurable `efSearch` during queries. The original HNSW paper describes this layered proximity-graph approach and its neighbor-selection heuristic. [arXiv](https://arxiv.org/abs/1603.09320?utm_source=chatgpt.com)
+﻿# Initial implementation of HNSW with basic insertion and search
+
+Below is a self-contained, in-memory HNSW implementation targeting **.NET 10 / C# 14**. It follows the core HNSW design: randomly assigned hierarchical levels, greedy traversal on upper layers, `efConstruction` candidate exploration during insertion, and configurable `efSearch` during queries. The original HNSW paper describes this layered proximity-graph approach and its neighbor-selection heuristic. [arXiv](https://arxiv.org/abs/1603.09320?utm_source=chatgpt.com)
 
 ### `HnswIndex.cs`
 
