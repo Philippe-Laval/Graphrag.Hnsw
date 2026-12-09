@@ -10,4 +10,8 @@
 	<EnableNETAnalyzers>true</EnableNETAnalyzers>
   </PropertyGroup>
 
+	<ItemGroup>
+		<InternalsVisibleTo Include="GraphRag.Hnsw3.Tests" />
+	</ItemGroup>
+	
 </Project>

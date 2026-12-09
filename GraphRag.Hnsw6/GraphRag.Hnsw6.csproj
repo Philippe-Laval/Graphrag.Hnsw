@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+	<ItemGroup>
+		<InternalsVisibleTo Include="GraphRag.Hnsw6.Tests" />
+	</ItemGroup>
+	
 </Project>

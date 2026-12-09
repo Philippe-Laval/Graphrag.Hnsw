@@ -1,5 +1,4 @@
 ﻿using System.Buffers.Binary;
-using System.Runtime.Intrinsics.Arm;
 using System.Text;
 
 namespace GraphRag.Hnsw2;
