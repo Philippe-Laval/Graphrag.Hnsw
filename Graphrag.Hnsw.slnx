@@ -1,0 +1,14 @@
+<Solution>
+  <Project Path="GraphRag.Hnsw.Tests/GraphRag.Hnsw.Tests.csproj" />
+  <Project Path="GraphRag.Hnsw/GraphRag.Hnsw.csproj" />
+  <Project Path="GraphRag.Hnsw2.Tests/GraphRag.Hnsw2.Tests.csproj" />
+  <Project Path="GraphRag.Hnsw2/GraphRag.Hnsw2.csproj" />
+  <Project Path="GraphRag.Hnsw3.Tests/GraphRag.Hnsw3.Tests.csproj" />
+  <Project Path="GraphRag.Hnsw3/GraphRag.Hnsw3.csproj" />
+  <Project Path="GraphRag.Hnsw4.Tests/GraphRag.Hnsw4.Tests.csproj" />
+  <Project Path="GraphRag.Hnsw4/GraphRag.Hnsw4.csproj" />
+  <Project Path="GraphRag.Hnsw5.Tests/GraphRag.Hnsw5.Tests.csproj" />
+  <Project Path="GraphRag.Hnsw5/GraphRag.Hnsw5.csproj" />
+  <Project Path="GraphRag.Hnsw6.Tests/GraphRag.Hnsw6.Tests.csproj" />
+  <Project Path="GraphRag.Hnsw6/GraphRag.Hnsw6.csproj" />
+</Solution>
