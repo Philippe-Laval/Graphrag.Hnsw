@@ -11,8 +11,11 @@ CRC-32 corruption detection.
 Defensive limits when loading untrusted or damaged files.
 Atomic-style save-to-temp-then-replace for file paths.
 
+## Original version 1 layout
 
 Version 1 binary layout
+
+```text
 8 bytes   Magic: "HNSWIDX\0"
 UInt32    Format version
 UInt32    Feature flags
@@ -46,13 +49,16 @@ Repeated node records:
         Int32[] Neighbor node IDs
 
 UInt32    CRC-32 of every preceding byte
-
+```
 
 Note : When the layout changes incompatibly, increment PersistenceVersion. 
 Do not silently reinterpret old fields; add a version-specific reader or migration path.
 
+## Updated version 2 layout
 
 Version 2 binary layout
+
+```text
 8 bytes   Magic: "HNSWIDX\0"
 UInt32    Format version: 2
 UInt32    Feature flags
@@ -87,3 +93,7 @@ Repeated node records:
         Int32[] Neighbor node IDs
 
 UInt32    CRC-32
+```
+
+
+One important consequence is that **node IDs change during rebuilding**. External systems should either apply `NodeIdMap` after each rebuild or use stable application identifiers stored in `T` rather than treating the internal HNSW node ID as a permanent document ID.
