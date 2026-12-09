@@ -1,6 +1,6 @@
-# GraphRag.Hnsw – Description des fichiers
+# GraphRag.Hnsw – File description
 
-Bibliothèque .NET d'index HNSW (Hierarchical Navigable Small World) en mémoire, thread-safe, pour la recherche de plus proches voisins.
+In-memory, thread-safe HNSW (Hierarchical Navigable Small World) index library for .NET, used for nearest-neighbor search.
 
 ## Structure
 
@@ -18,15 +18,15 @@ GraphRag.Hnsw/
 	└── IDistanceMetric.cs
 ```
 
-## Fichiers
+## Files
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `GraphRag.Hnsw.csproj` | Fichier de projet (.NET 11). |
-| `README.md` | Documentation générale du projet. |
-| `HnswIndex.cs` | Classe `HnswIndex<T>` : index HNSW en mémoire. Recherches concurrentes, mutations sérialisées via `ReaderWriterLockSlim`. Les vecteurs sont copiés à l'insertion. Expose `Dimensions`, `Count`, `Add(value, vector)` et la recherche des plus proches voisins. Implémente `IDisposable`. |
-| `HnswOptions.cs` | Record `HnswOptions` : paramètres de l'index (`M`=16, `EfConstruction`=200, `DefaultEfSearch`=64, `MaximumLevel`=32, `RandomSeed`=42) et méthode interne `Validate()`. |
-| `HnswSearchResult.cs` | Record struct `HnswSearchResult<T>(NodeId, Value, Distance)` : résultat d'une recherche. |
-| `Interfaces/IDistanceMetric.cs` | Interface `IDistanceMetric` : `Distance(left, right)` doit renvoyer une valeur finie et positive ; plus petit = plus similaire. |
-| `Distances/CosineDistance.cs` | Implémentation de `IDistanceMetric` : distance cosinus. |
-| `Distances/EuclideanDistance.cs` | Implémentation de `IDistanceMetric` : distance euclidienne. |
+| `GraphRag.Hnsw.csproj` | Project file (.NET 11). |
+| `README.md` | General project documentation. |
+| `HnswIndex.cs` | `HnswIndex<T>` class: in-memory HNSW index. Concurrent searches, serialized mutations through `ReaderWriterLockSlim`. Vectors are copied on insertion. Exposes `Dimensions`, `Count`, `Add(value, vector)` and nearest-neighbor search. Implements `IDisposable`. |
+| `HnswOptions.cs` | `HnswOptions` record: index parameters (`M`=16, `EfConstruction`=200, `DefaultEfSearch`=64, `MaximumLevel`=32, `RandomSeed`=42) and the internal `Validate()` method. |
+| `HnswSearchResult.cs` | `HnswSearchResult<T>(NodeId, Value, Distance)` record struct: a search result. |
+| `Interfaces/IDistanceMetric.cs` | `IDistanceMetric` interface: `Distance(left, right)` must return a finite, nonnegative value; smaller means more similar. |
+| `Distances/CosineDistance.cs` | `IDistanceMetric` implementation: cosine distance. |
+| `Distances/EuclideanDistance.cs` | `IDistanceMetric` implementation: Euclidean distance. |

@@ -1,14 +1,14 @@
-# GraphRag.Hnsw6.Tests – Description des fichiers
+# GraphRag.Hnsw6.Tests – File description
 
-Tests MSTest du projet `GraphRag.Hnsw6`.
+MSTest tests for the `GraphRag.Hnsw6` project.
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `BenchmarkTest.cs` | Tests/exécution des benchmarks de rappel. |
-| `Benchmark.md` | Documentation/résultats des benchmarks. |
-| `CrashSafeHnswStoreTest.cs` | Tests de `CrashSafeHnswStore`. |
-| `HnswBulkBuilderTests.cs` | Tests de `HnswBulkBuilder`. |
-| `ShardedHnswIndexTest.cs` | Tests de `ShardedHnswIndex`. |
-| `MyDocument.cs` | Type de document utilisé dans les tests. |
-| `ApplicationJsonContext.cs` | Contexte de sérialisation JSON (source generator). |
-| `MSTestSettings.cs` | Configuration MSTest (assembly). |
+| `BenchmarkTest.cs` | Recall benchmark tests/runs. |
+| `Benchmark.md` | Benchmark documentation/results. |
+| `CrashSafeHnswStoreTest.cs` | Tests for `CrashSafeHnswStore`. |
+| `HnswBulkBuilderTests.cs` | Tests for `HnswBulkBuilder`. |
+| `ShardedHnswIndexTest.cs` | Tests for `ShardedHnswIndex`. |
+| `MyDocument.cs` | Document type used in the tests. |
+| `ApplicationJsonContext.cs` | JSON serialization context (source generator). |
+| `MSTestSettings.cs` | MSTest assembly configuration. |

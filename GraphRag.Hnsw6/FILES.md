@@ -1,66 +1,66 @@
-# GraphRag.Hnsw6 – Description des fichiers
+# GraphRag.Hnsw6 – File description
 
-Version la plus complète : base de `GraphRag.Hnsw5` avec en plus un **magasin résilient aux crashs**, un **constructeur en masse**, du **sharding** et des **benchmarks de rappel**.
+Most complete version: the `GraphRag.Hnsw5` base plus a **crash-safe store**, a **bulk builder**, **sharding** and **recall benchmarks**.
 
-## Fichiers racine
+## Root files
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `HnswIndex.cs` | Index HNSW thread-safe (ajout, recherche). |
-| `HnswIndexDelete.cs` | Suppression de nœuds. |
-| `HnswIndexSave.cs` | Sauvegarde/chargement. |
-| `HnswIndexPool.cs` | Pool d'index. |
-| `HnswBulkBuilder.cs` | Construction d'index en masse. |
-| `CrashSafeHnswStore.cs` | Stockage persistant sûr en cas de crash. |
-| `RecoveryAtStartup.cs` | Récupération au démarrage. |
-| `HnswOptions.cs` | Paramètres de l'index. |
-| `HnswSearchResult.cs` | Résultat de recherche. |
-| `HnswRebuildResult.cs` | Résultat d'une reconstruction. |
-| `HnswLoadLimits.cs` | Limites de sécurité au chargement. |
-| `HnswBinaryWriter.cs` / `HnswBinaryReader.cs` | Écriture / lecture du format binaire. |
-| `Crc32.cs` | Somme de contrôle CRC32. |
-| `VectorNormalization.cs` | Utilitaires de normalisation. |
-| `Delete.md`, `FILE_FORMAT.md`, `README.md` | Documentation (suppression, format de fichier, général). |
+| `HnswIndex.cs` | Thread-safe HNSW index (add, search). |
+| `HnswIndexDelete.cs` | Node deletion. |
+| `HnswIndexSave.cs` | Save/load. |
+| `HnswIndexPool.cs` | Index pool. |
+| `HnswBulkBuilder.cs` | Bulk index construction. |
+| `CrashSafeHnswStore.cs` | Persistent store that is safe against crashes. |
+| `RecoveryAtStartup.cs` | Recovery at startup. |
+| `HnswOptions.cs` | Index parameters. |
+| `HnswSearchResult.cs` | Search result. |
+| `HnswRebuildResult.cs` | Result of a rebuild. |
+| `HnswLoadLimits.cs` | Safety limits applied on load. |
+| `HnswBinaryWriter.cs` / `HnswBinaryReader.cs` | Binary format writer / reader. |
+| `Crc32.cs` | CRC32 checksum. |
+| `VectorNormalization.cs` | Normalization helpers. |
+| `Delete.md`, `FILE_FORMAT.md`, `README.md` | Documentation (deletion, file format, general). |
 
 ## Benchmarks/
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `BenchmarkDocument.cs` | Document de test. |
-| `BenchmarkQuery.cs` | Requête de test. |
-| `BenchmarkGroundTruth.cs` | Vérité terrain des résultats attendus. |
-| `ExactVectorIndex.cs` | Index exact (force brute) de référence. |
-| `ExactSearchResult.cs` | Résultat de la recherche exacte. |
-| `HnswBenchmarkConfiguration.cs` | Configuration d'un benchmark. |
-| `HnswConfigurationGrid.cs` | Grille de configurations à tester. |
-| `HnswRecallBenchmark.cs` | Exécution du benchmark de rappel. |
-| `HnswBenchmarkResult.cs` | Résultat d'un benchmark. |
-| `HnswBenchmarkSelection.cs` | Sélection de la meilleure configuration. |
-| `HnswBenchmarkCsv.cs` | Export CSV. |
-| `RecallCalculator.cs` | Calcul du rappel. |
+| `BenchmarkDocument.cs` | Test document. |
+| `BenchmarkQuery.cs` | Test query. |
+| `BenchmarkGroundTruth.cs` | Ground truth of expected results. |
+| `ExactVectorIndex.cs` | Exact (brute-force) reference index. |
+| `ExactSearchResult.cs` | Exact search result. |
+| `HnswBenchmarkConfiguration.cs` | Benchmark configuration. |
+| `HnswConfigurationGrid.cs` | Grid of configurations to test. |
+| `HnswRecallBenchmark.cs` | Recall benchmark runner. |
+| `HnswBenchmarkResult.cs` | Benchmark result. |
+| `HnswBenchmarkSelection.cs` | Selection of the best configuration. |
+| `HnswBenchmarkCsv.cs` | CSV export. |
+| `RecallCalculator.cs` | Recall computation. |
 
 ## Sharding/
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `ShardedHnswIndex.cs` | Index réparti sur plusieurs shards. |
-| `InProcessHnswShard.cs` | Shard hébergé dans le processus. |
-| `StableHashShardRouter.cs` | Routage stable par hachage. |
-| `ShardedNodeId.cs` | Identifiant de nœud incluant le shard. |
-| `ShardedSearchResult.cs` / `ShardedSearchResponse.cs` | Résultat / réponse d'une recherche répartie. |
-| `ShardFailureMode.cs` | Politique en cas d'échec d'un shard. |
-| `HnswShardException.cs` | Exception liée aux shards. |
+| `ShardedHnswIndex.cs` | Index spread across several shards. |
+| `InProcessHnswShard.cs` | Shard hosted in the current process. |
+| `StableHashShardRouter.cs` | Stable hash-based routing. |
+| `ShardedNodeId.cs` | Node identifier that includes the shard. |
+| `ShardedSearchResult.cs` / `ShardedSearchResponse.cs` | Result / response of a sharded search. |
+| `ShardFailureMode.cs` | Policy applied when a shard fails. |
+| `HnswShardException.cs` | Shard-related exception. |
 
-## Autres sous-dossiers
+## Other subfolders
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `Codecs/JsonValueCodec.cs`, `Utf8StringValueCodec.cs` | Codecs de valeurs. |
-| `Distances/CosineDistance.cs`, `EuclideanDistance.cs` | Distances de base. |
-| `Distances/CosineDistanceWithVector.cs`, `EuclideanDistanceWithVector.cs` | Variantes vectorisées. |
-| `Distances/NormalizedCosineDistanceWithVector.cs` | Cosinus pour vecteurs normalisés. |
-| `Distances/SquaredEuclideanDistanceWithVector.cs` | Distance euclidienne au carré. |
-| `Distances/VectorDistanceHelpers.cs` | Utilitaires communs. |
-| `Interfaces/IDistanceMetric.cs`, `IHnswValueCodec.cs`, `IVectorPreprocessor.cs` | Contrats métrique / codec / préprocesseur. |
-| `Interfaces/IHnswShard.cs`, `IShardRouter.cs` | Contrats de shard et de routeur. |
-| `VectorPreprocessors/NoOpVectorPreprocessor.cs`, `UnitLengthVectorPreprocessor.cs` | Préprocesseurs de vecteurs. |
+| `Codecs/JsonValueCodec.cs`, `Utf8StringValueCodec.cs` | Value codecs. |
+| `Distances/CosineDistance.cs`, `EuclideanDistance.cs` | Base distances. |
+| `Distances/CosineDistanceWithVector.cs`, `EuclideanDistanceWithVector.cs` | Vectorized variants. |
+| `Distances/NormalizedCosineDistanceWithVector.cs` | Cosine distance for normalized vectors. |
+| `Distances/SquaredEuclideanDistanceWithVector.cs` | Squared Euclidean distance. |
+| `Distances/VectorDistanceHelpers.cs` | Shared helpers. |
+| `Interfaces/IDistanceMetric.cs`, `IHnswValueCodec.cs`, `IVectorPreprocessor.cs` | Metric / codec / preprocessor contracts. |
+| `Interfaces/IHnswShard.cs`, `IShardRouter.cs` | Shard and router contracts. |
+| `VectorPreprocessors/NoOpVectorPreprocessor.cs`, `UnitLengthVectorPreprocessor.cs` | Vector preprocessors. |

@@ -1,38 +1,38 @@
-# GraphRag.Hnsw4 – Description des fichiers
+# GraphRag.Hnsw4 – File description
 
-Même structure de fichiers que `GraphRag.Hnsw3` (index HNSW avec persistance, suppression/reconstruction, préprocesseurs de vecteurs, métriques optimisées), avec une implémentation révisée.
+Same file layout as `GraphRag.Hnsw3` (HNSW index with persistence, deletion/rebuild, vector preprocessors, optimized metrics), with a revised implementation.
 
-## Fichiers racine
+## Root files
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `HnswIndex.cs` | Index HNSW thread-safe (ajout, recherche). |
-| `HnswIndexDelete.cs` | Suppression de nœuds. |
-| `HnswIndexSave.cs` | Sauvegarde/chargement. |
-| `HnswOptions.cs` | Paramètres de l'index. |
-| `HnswSearchResult.cs` | Résultat de recherche. |
-| `HnswRebuildResult.cs` | Résultat d'une reconstruction de l'index. |
-| `HnswLoadLimits.cs` | Limites de sécurité au chargement. |
-| `HnswBinaryWriter.cs` / `HnswBinaryReader.cs` | Écriture / lecture du format binaire. |
-| `Crc32.cs` | Somme de contrôle CRC32. |
-| `VectorNormalization.cs` | Utilitaires de normalisation. |
-| `Delete.md` | Documentation de la suppression. |
-| `FILE_FORMAT.md` | Spécification du format de fichier. |
-| `README.md` | Documentation générale. |
+| `HnswIndex.cs` | Thread-safe HNSW index (add, search). |
+| `HnswIndexDelete.cs` | Node deletion. |
+| `HnswIndexSave.cs` | Save/load. |
+| `HnswOptions.cs` | Index parameters. |
+| `HnswSearchResult.cs` | Search result. |
+| `HnswRebuildResult.cs` | Result of an index rebuild. |
+| `HnswLoadLimits.cs` | Safety limits applied on load. |
+| `HnswBinaryWriter.cs` / `HnswBinaryReader.cs` | Binary format writer / reader. |
+| `Crc32.cs` | CRC32 checksum. |
+| `VectorNormalization.cs` | Normalization helpers. |
+| `Delete.md` | Deletion documentation. |
+| `FILE_FORMAT.md` | File format specification. |
+| `README.md` | General documentation. |
 
-## Sous-dossiers
+## Subfolders
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `Codecs/JsonValueCodec.cs` | Codec JSON des valeurs. |
-| `Codecs/Utf8StringValueCodec.cs` | Codec UTF-8 pour `string`. |
-| `Distances/CosineDistance.cs`, `EuclideanDistance.cs` | Distances de base. |
-| `Distances/CosineDistanceWithVector.cs`, `EuclideanDistanceWithVector.cs` | Variantes vectorisées. |
-| `Distances/NormalizedCosineDistanceWithVector.cs` | Cosinus pour vecteurs normalisés. |
-| `Distances/SquaredEuclideanDistanceWithVector.cs` | Distance euclidienne au carré. |
-| `Distances/VectorDistanceHelpers.cs` | Utilitaires communs. |
-| `Interfaces/IDistanceMetric.cs` | Contrat de métrique. |
-| `Interfaces/IHnswValueCodec.cs` | Contrat de codec de valeurs. |
-| `Interfaces/IVectorPreprocessor.cs` | Contrat de préprocesseur. |
-| `VectorPreprocessors/NoOpVectorPreprocessor.cs` | Préprocesseur sans effet. |
-| `VectorPreprocessors/UnitLengthVectorPreprocessor.cs` | Normalisation à longueur unitaire. |
+| `Codecs/JsonValueCodec.cs` | JSON value codec. |
+| `Codecs/Utf8StringValueCodec.cs` | UTF-8 codec for `string`. |
+| `Distances/CosineDistance.cs`, `EuclideanDistance.cs` | Base distances. |
+| `Distances/CosineDistanceWithVector.cs`, `EuclideanDistanceWithVector.cs` | Vectorized variants. |
+| `Distances/NormalizedCosineDistanceWithVector.cs` | Cosine distance for normalized vectors. |
+| `Distances/SquaredEuclideanDistanceWithVector.cs` | Squared Euclidean distance. |
+| `Distances/VectorDistanceHelpers.cs` | Shared helpers. |
+| `Interfaces/IDistanceMetric.cs` | Metric contract. |
+| `Interfaces/IHnswValueCodec.cs` | Value codec contract. |
+| `Interfaces/IVectorPreprocessor.cs` | Preprocessor contract. |
+| `VectorPreprocessors/NoOpVectorPreprocessor.cs` | Preprocessor that does nothing. |
+| `VectorPreprocessors/UnitLengthVectorPreprocessor.cs` | Unit-length normalization. |

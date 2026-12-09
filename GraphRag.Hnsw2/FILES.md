@@ -1,24 +1,24 @@
-# GraphRag.Hnsw2 – Description des fichiers
+# GraphRag.Hnsw2 – File description
 
-Évolution de `GraphRag.Hnsw` : index HNSW en mémoire avec **persistance binaire** (sauvegarde/chargement) et codecs de valeurs.
+Evolution of `GraphRag.Hnsw`: in-memory HNSW index with **binary persistence** (save/load) and value codecs.
 
-## Fichiers
+## Files
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `HnswIndex.cs` | Classe `HnswIndex<T>` : index HNSW thread-safe (ajout, recherche). |
-| `HnswIndexSave.cs` | Partie de `HnswIndex<T>` dédiée à la sauvegarde/chargement. |
-| `HnswOptions.cs` | Paramètres de l'index (M, EfConstruction, DefaultEfSearch, etc.). |
-| `HnswSearchResult.cs` | Résultat d'une recherche (NodeId, Value, Distance). |
-| `HnswLoadLimits.cs` | Limites de sécurité appliquées au chargement d'un fichier. |
-| `HnswBinaryWriter.cs` | Écriture du format binaire. |
-| `HnswBinaryReader.cs` | Lecture du format binaire. |
-| `Crc32.cs` | Calcul de somme de contrôle CRC32 pour l'intégrité des données. |
-| `Codecs/JsonValueCodec.cs` | Codec `IHnswValueCodec<T>` sérialisant les valeurs en JSON. |
-| `Codecs/Utf8StringValueCodec.cs` | Codec pour valeurs `string` en UTF-8. |
-| `Distances/CosineDistance.cs` | Distance cosinus. |
-| `Distances/EuclideanDistance.cs` | Distance euclidienne. |
-| `Interfaces/IDistanceMetric.cs` | Contrat d'une métrique de distance. |
-| `Interfaces/IHnswValueCodec.cs` | Contrat de sérialisation des valeurs associées aux vecteurs. |
-| `FILE_FORMAT.md` | Spécification du format de fichier. |
-| `README.md` | Documentation générale. |
+| `HnswIndex.cs` | `HnswIndex<T>` class: thread-safe HNSW index (add, search). |
+| `HnswIndexSave.cs` | Part of `HnswIndex<T>` dedicated to saving and loading. |
+| `HnswOptions.cs` | Index parameters (M, EfConstruction, DefaultEfSearch, etc.). |
+| `HnswSearchResult.cs` | Search result (NodeId, Value, Distance). |
+| `HnswLoadLimits.cs` | Safety limits applied when loading a file. |
+| `HnswBinaryWriter.cs` | Writes the binary format. |
+| `HnswBinaryReader.cs` | Reads the binary format. |
+| `Crc32.cs` | CRC32 checksum for data integrity. |
+| `Codecs/JsonValueCodec.cs` | `IHnswValueCodec<T>` codec serializing values as JSON. |
+| `Codecs/Utf8StringValueCodec.cs` | Codec for `string` values in UTF-8. |
+| `Distances/CosineDistance.cs` | Cosine distance. |
+| `Distances/EuclideanDistance.cs` | Euclidean distance. |
+| `Interfaces/IDistanceMetric.cs` | Distance metric contract. |
+| `Interfaces/IHnswValueCodec.cs` | Serialization contract for values associated with vectors. |
+| `FILE_FORMAT.md` | File format specification. |
+| `README.md` | General documentation. |

@@ -1,9 +1,9 @@
-# GraphRag.Hnsw4.Tests – Description des fichiers
+# GraphRag.Hnsw4.Tests – File description
 
-Tests MSTest du projet `GraphRag.Hnsw4`.
+MSTest tests for the `GraphRag.Hnsw4` project.
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `HnswIndexTest.cs` | Tests de `HnswIndex<T>`. |
-| `Distances/SquaredEuclideanDistanceWithVectorTest.cs` | Tests de la distance euclidienne au carré. |
-| `MSTestSettings.cs` | Configuration MSTest (assembly). |
+| `HnswIndexTest.cs` | Tests for `HnswIndex<T>`. |
+| `Distances/SquaredEuclideanDistanceWithVectorTest.cs` | Tests for the squared Euclidean distance. |
+| `MSTestSettings.cs` | MSTest assembly configuration. |

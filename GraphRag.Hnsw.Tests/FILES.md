@@ -1,8 +1,8 @@
-# GraphRag.Hnsw.Tests – Description des fichiers
+# GraphRag.Hnsw.Tests – File description
 
-Tests MSTest du projet `GraphRag.Hnsw`.
+MSTest tests for the `GraphRag.Hnsw` project.
 
-| Fichier | Description |
+| File | Description |
 |---|---|
-| `HnswIndexTest.cs` | Tests de `HnswIndex<T>`. |
-| `MSTestSettings.cs` | Configuration MSTest (assembly). |
+| `HnswIndexTest.cs` | Tests for `HnswIndex<T>`. |
+| `MSTestSettings.cs` | MSTest assembly configuration. |
