@@ -8,7 +8,7 @@ using System.Text.Json.Serialization.Metadata;
 namespace GraphRag.Hnsw2.Codecs;
 
 /// <summary>
-/// 
+/// JSON-serializable values
 /// </summary>
 /// <typeparam name="T"></typeparam>
 public sealed class JsonValueCodec<T> : IHnswValueCodec<T>

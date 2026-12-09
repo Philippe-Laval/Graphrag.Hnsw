@@ -4,6 +4,9 @@ using System.Text;
 
 namespace GraphRag.Hnsw2;
 
+/// <summary>
+/// CRC32 implementation based on the polynomial 0xEDB88320.
+/// </summary>
 internal static class Crc32
 {
     public const uint InitialValue = 0xFFFF_FFFF;

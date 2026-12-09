@@ -4,6 +4,9 @@ using System.Text;
 
 namespace GraphRag.Hnsw2;
 
+/// <summary>
+/// These classes make the byte order explicit and calculate CRC-32 over the complete payload.
+/// </summary>
 internal sealed class HnswBinaryReader : IDisposable
 {
     private readonly Stream _stream;

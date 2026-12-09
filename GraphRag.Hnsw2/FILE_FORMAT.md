@@ -1,18 +1,22 @@
+## File format design
+
 The cleanest design is to persist the graph separately from application-specific values, using a pluggable codec for T.
 
 The format below provides:
-A fixed magic header.
-An explicit format version.
-Explicit little-endian encoding.
-Distance-metric identification.
-Persisted HNSW configuration and PRNG state.
-Node vectors, values, hierarchy levels, and adjacency lists.
-CRC-32 corruption detection.
-Defensive limits when loading untrusted or damaged files.
-Atomic-style save-to-temp-then-replace for file paths.
+- A fixed magic header.
+- An explicit format version.
+- Explicit little-endian encoding.
+- Distance-metric identification.
+- Persisted HNSW configuration and PRNG state.
+- Node vectors, values, hierarchy levels, and adjacency lists.
+- CRC-32 corruption detection.
+- Defensive limits when loading untrusted or damaged files.
+- Atomic-style save-to-temp-then-replace for file paths.
 
 
-Version 1 binary layout
+## Version 1 binary layout
+
+```text
 8 bytes   Magic: "HNSWIDX\0"
 UInt32    Format version
 UInt32    Feature flags
@@ -46,7 +50,7 @@ Repeated node records:
         Int32[] Neighbor node IDs
 
 UInt32    CRC-32 of every preceding byte
+```
 
-
-Note : When the layout changes incompatibly, increment PersistenceVersion. 
+When the layout changes incompatibly, increment `PersistenceVersion`. 
 Do not silently reinterpret old fields; add a version-specific reader or migration path.
