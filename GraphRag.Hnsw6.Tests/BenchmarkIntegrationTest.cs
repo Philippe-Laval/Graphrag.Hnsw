@@ -6,14 +6,17 @@ using GraphRag.Hnsw6.VectorPreprocessors;
 namespace GraphRag.Hnsw6.Tests;
 
 [TestClass]
-public sealed class BenchmarkTest
+public sealed class BenchmarkIntegrationTest
 {
+    // Small synthetic sizes keep the 60-configuration grid fast enough for a unit test.
+    private const int Dimensions = 3;
+    private const int DatasetSize = 20;
+    private const int QueryCount = 2;
+
+
     [TestMethod]
     public async Task TestBenchmark()
     {
-        //const int dimensions = 768;
-        //const int datasetSize = 100_000;
-        //const int queryCount = 1_000;
         const int k = 10;
 
         IReadOnlyList<float[]> dataset =
@@ -95,13 +98,36 @@ public sealed class BenchmarkTest
             results);
     }
 
+    
+
     private IReadOnlyList<float[]> LoadRepresentativeQueryVectors()
     {
-        throw new NotImplementedException();
+        // Different seed from the dataset so queries are not exact copies of indexed vectors.
+        return CreateRandomVectors(QueryCount, seed: 2024);
     }
 
     private IReadOnlyList<float[]> LoadDatasetVectors()
     {
-        throw new NotImplementedException();
+        return CreateRandomVectors(DatasetSize, seed: 42);
+    }
+
+    private static float[][] CreateRandomVectors(int count, int seed)
+    {
+        var random = new Random(seed);
+        var vectors = new float[count][];
+
+        for (int i = 0; i < count; i++)
+        {
+            var vector = new float[Dimensions];
+
+            for (int d = 0; d < Dimensions; d++)
+            {
+                vector[d] = (float)(random.NextDouble() * 2.0 - 1.0);
+            }
+
+            vectors[i] = vector;
+        }
+
+        return vectors;
     }
 }
