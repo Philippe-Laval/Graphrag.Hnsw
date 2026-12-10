@@ -8,7 +8,7 @@ using System.Text;
 
 namespace GraphRag.Benchmark
 {
-    public class BenchmarkRunner
+    public class BenchmarksRunner
     {
         // Small synthetic sizes keep the 60-configuration grid fast enough for a unit test.
         private const int Dimensions = 3;

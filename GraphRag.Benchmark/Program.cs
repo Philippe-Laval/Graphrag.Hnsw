@@ -4,7 +4,7 @@
     {
         static void Main(string[] args)
         {
-            BenchmarkRunner benchmarkRunner = new BenchmarkRunner();
+            BenchmarksRunner benchmarkRunner = new BenchmarksRunner();
             benchmarkRunner.RunWithRecallAtK(k: 10);
         }
     }
