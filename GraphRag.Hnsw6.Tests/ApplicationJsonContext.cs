@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Text.Json.Serialization;
-using static GraphRag.Hnsw6.Tests.Sharding.ShardedHnswIndexTest;
 
 namespace GraphRag.Hnsw6.Tests;
 
