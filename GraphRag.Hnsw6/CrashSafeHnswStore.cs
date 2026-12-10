@@ -1,4 +1,5 @@
 ﻿using GraphRag.Hnsw6.Interfaces;
+using GraphRag.Hnsw6.Wal;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -19,6 +20,8 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     private readonly IVectorPreprocessor _vectorPreprocessor;
     private readonly IHnswValueCodec<T> _valueCodec;
     private readonly HnswLoadLimits? _loadLimits;
+    private readonly HnswWriteAheadLog? _wal;
+    private readonly WalOptions? _walOptions;
 
     private readonly SemaphoreSlim _writerGate = new(1, 1);
 
@@ -31,8 +34,12 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         IDistanceMetric distanceMetric,
         IVectorPreprocessor vectorPreprocessor,
         IHnswValueCodec<T> valueCodec,
-        HnswLoadLimits? loadLimits)
+        HnswLoadLimits? loadLimits,
+        HnswWriteAheadLog? wal,
+        WalOptions? walOptions)
     {
+        _wal = wal;
+        _walOptions = walOptions;
         _snapshotPath = snapshotPath;
         _distanceMetric = distanceMetric;
         _vectorPreprocessor = vectorPreprocessor;
@@ -48,7 +55,8 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         IVectorPreprocessor vectorPreprocessor,
         IHnswValueCodec<T> valueCodec,
         HnswOptions? options = null,
-        HnswLoadLimits? loadLimits = null)
+        HnswLoadLimits? loadLimits = null,
+        WalOptions? walOptions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(snapshotPath);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimensions);
@@ -88,13 +96,97 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
                 vectorPreprocessor);
         }
 
-        return new CrashSafeHnswStore<T>(
+        HnswWriteAheadLog? wal = null;
+        int replayedRecords = 0;
+
+        if (walOptions is not null)
+        {
+            try
+            {
+                wal = HnswWriteAheadLog.Open(
+                    walOptions.Directory ?? fullPath + ".wal",
+                    walOptions,
+                    loadLimits ?? new HnswLoadLimits(),
+                    out List<WalRecord> committedRecords);
+
+                ReplayWal(index, committedRecords, valueCodec);
+                replayedRecords = committedRecords.Count;
+            }
+            catch
+            {
+                wal?.Dispose();
+                index.Dispose();
+                throw;
+            }
+        }
+
+        var store = new CrashSafeHnswStore<T>(
             fullPath,
             index,
             distanceMetric,
             vectorPreprocessor,
             valueCodec,
-            loadLimits);
+            loadLimits,
+            wal,
+            walOptions);
+
+        if (replayedRecords > 0)
+        {
+            // Fold the replayed log into a fresh snapshot so the next startup is fast.
+            store.CheckpointCore(CancellationToken.None);
+        }
+
+        return store;
+    }
+
+    /// <summary>
+    /// Replays committed log records on a freshly loaded snapshot. Replay is idempotent:
+    /// an Add whose node ID already exists is skipped, and Delete / Restore are set-state operations.
+    /// </summary>
+    private static void ReplayWal(
+        HnswIndex<T> index,
+        List<WalRecord> records,
+        IHnswValueCodec<T> valueCodec)
+    {
+        foreach (WalRecord record in records)
+        {
+            switch (record.Operation)
+            {
+                case WalOperation.Add:
+                    int count = index.Count;
+
+                    if (record.NodeId < count)
+                    {
+                        break;
+                    }
+
+                    if (record.NodeId != count)
+                    {
+                        throw new InvalidDataException(
+                            $"The write-ahead log adds node {record.NodeId} but the index contains {count} nodes.");
+                    }
+
+                    int assignedId = index.Add(
+                        valueCodec.Decode(record.EncodedValue),
+                        record.Vector);
+
+                    if (assignedId != record.NodeId)
+                    {
+                        throw new InvalidDataException(
+                            $"Replay assigned node {assignedId} but the log recorded node {record.NodeId}.");
+                    }
+
+                    break;
+
+                case WalOperation.Delete:
+                    index.Delete(record.NodeId);
+                    break;
+
+                case WalOperation.Restore:
+                    index.Restore(record.NodeId);
+                    break;
+            }
+        }
     }
 
     public int Count
@@ -142,10 +234,10 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     {
         int addedNodeId = -1;
 
-        await ApplyMutationAsync(
-            index =>
+        await ApplyTransactionAsync(
+            batch =>
             {
-                addedNodeId = index.Add(
+                addedNodeId = batch.Add(
                     value,
                     vector.Span);
             },
@@ -160,10 +252,10 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     {
         bool deleted = false;
 
-        await ApplyMutationAsync(
-            index =>
+        await ApplyTransactionAsync(
+            batch =>
             {
-                deleted = index.Delete(nodeId);
+                deleted = batch.Delete(nodeId);
             },
             cancellationToken);
 
@@ -176,10 +268,10 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     {
         bool restored = false;
 
-        await ApplyMutationAsync(
-            index =>
+        await ApplyTransactionAsync(
+            batch =>
             {
-                restored = index.Restore(nodeId);
+                restored = batch.Restore(nodeId);
             },
             cancellationToken);
 
@@ -189,6 +281,9 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     /// <summary>
     /// Applies several mutations to one cloned graph and publishes them
     /// together as a single transaction.
+    ///
+    /// Not supported when the write-ahead log is enabled because direct index
+    /// mutations cannot be logged; use ApplyTransactionAsync instead.
     /// </summary>
     public ValueTask ApplyBatchAsync(
         Action<HnswIndex<T>> mutations,
@@ -196,13 +291,90 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(mutations);
 
+        if (_wal is not null)
+        {
+            throw new NotSupportedException(
+                "ApplyBatchAsync cannot be logged. Use ApplyTransactionAsync when the write-ahead log is enabled.");
+        }
+
         return ApplyMutationAsync(
-            mutations,
+            index =>
+            {
+                mutations(index);
+                return [];
+            },
             cancellationToken);
     }
 
+    /// <summary>
+    /// Applies several mutations as one atomic transaction. With the write-ahead log enabled,
+    /// the whole batch is logged and committed as a single unit before it becomes visible.
+    /// </summary>
+    public ValueTask ApplyTransactionAsync(
+        Action<HnswMutationBatch<T>> mutations,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mutations);
+
+        return ApplyMutationAsync(
+            index =>
+            {
+                var batch = new HnswMutationBatch<T>(
+                    index,
+                    _valueCodec);
+
+                mutations(batch);
+                return batch.Records;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes a full snapshot of the current generation and truncates the write-ahead log.
+    /// Does nothing when the write-ahead log is disabled (every mutation already saves a snapshot).
+    /// </summary>
+    public async ValueTask CheckpointAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+
+        if (_wal is null)
+        {
+            return;
+        }
+
+        await _writerGate.WaitAsync(cancellationToken);
+
+        try
+        {
+            ThrowIfDisposed();
+            CheckpointCore(cancellationToken);
+        }
+        finally
+        {
+            _writerGate.Release();
+        }
+    }
+
+    // Must be called while holding the writer gate (or before the store is shared).
+    private void CheckpointCore(CancellationToken cancellationToken)
+    {
+        if (_wal is null)
+        {
+            return;
+        }
+
+        using SnapshotLease lease = AcquireSnapshot();
+
+        // The snapshot must be durable before any log segment is deleted.
+        PersistCandidate(
+            lease.Index,
+            cancellationToken);
+
+        _wal.Checkpoint();
+    }
+
     private async ValueTask ApplyMutationAsync(
-        Action<HnswIndex<T>> mutation,
+        Func<HnswIndex<T>, IReadOnlyList<WalRecord>> mutation,
         CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
@@ -225,15 +397,23 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
                 cancellationToken);
 
             // All graph mutations happen only on the unpublished candidate.
-            mutation(candidate);
+            IReadOnlyList<WalRecord> records = mutation(candidate);
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // The candidate is persisted before it becomes visible to
-            // in-memory readers.
-            PersistCandidate(
-                candidate,
-                cancellationToken);
+            // The mutation is made durable before it becomes visible to
+            // in-memory readers: either appended to the write-ahead log
+            // or persisted as a full snapshot.
+            if (_wal is null)
+            {
+                PersistCandidate(
+                    candidate,
+                    cancellationToken);
+            }
+            else if (records.Count > 0)
+            {
+                _wal.Append(records);
+            }
 
             var newHolder =
                 new SnapshotHolder(candidate);
@@ -249,6 +429,25 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
             // Existing readers may still hold the previous generation.
             // It is disposed after the final lease is released.
             previous.Retire();
+
+            if (_wal is not null
+                && _walOptions is not null
+                && _wal.RecordsSinceCheckpoint >= _walOptions.CheckpointRecordCount)
+            {
+                try
+                {
+                    CheckpointCore(CancellationToken.None);
+                }
+                catch (IOException)
+                {
+                    // The mutation is already durable in the log. A failed checkpoint
+                    // is retried after the next mutation or by CheckpointAsync.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Same as above.
+                }
+            }
         }
         finally
         {
@@ -442,6 +641,7 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
                 Volatile.Read(ref _current);
 
             holder.Retire();
+            _wal?.Dispose();
         }
         finally
         {

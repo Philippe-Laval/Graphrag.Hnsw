@@ -246,6 +246,41 @@ The WAL fixes exactly the two weaknesses of `CrashSafeHnswStore<T>` (write cost 
 not make the class obsolete. Keep it as the read, publication and checkpoint layer, and add the WAL append and the
 startup replay on top of it, as described in section 8.
 
+## 12. Implementation plan and progress
+
+Legend: `[ ]` todo, `[~]` in progress, `[x]` done.
+
+### 12.1 Decisions taken for the first implementation
+
+- **Clone-per-batch is kept** (section 10.2): a transaction is applied to the unpublished clone, then appended to the
+  WAL, then published. A failed mutation is never logged and never visible. In-place mutation stays a follow-up.
+- **Durability modes implemented**: `Always` and `Interval`. Group commit is deferred (section 10.1); the append API is
+  already batch-oriented so it can be added later.
+- **No snapshot format change (no v4).** Replay idempotency is state-based instead of LSN-based: an `Add` whose node ID
+  already exists in the loaded snapshot is skipped, and `Delete` / `Restore` are set-state operations that converge
+  when replayed. This avoids touching the `Save` / `Load` format. LSNs are still written to the log for ordering and
+  diagnostics.
+- **A batch is one atomic WAL unit**: its records are followed by a `Commit` record. Records without a trailing
+  `Commit` are discarded at recovery.
+- **Torn tail vs corruption**: a truncated or bad-CRC record at the very end of the last segment is truncated. A bad
+  record followed by more data, or any bad record in a non-last segment, throws `InvalidDataException`.
+- **Checkpoint** runs under the writer gate for now (simple and safe). Order: durable snapshot, then rotate, then delete
+  older segments. Releasing the gate during snapshot I/O (section 7) is a follow-up.
+- The public `ApplyBatchAsync(Action<HnswIndex<T>>)` cannot be logged, so it throws `NotSupportedException` when the
+  WAL is enabled. A new `ApplyTransactionAsync(Action<HnswMutationBatch<T>>)` records the operations.
+
+### 12.2 Steps
+
+- [x] 1. Add `WalOptions` and `WalDurabilityMode` (`Wal\WalOptions.cs`).
+- [x] 2. Add `WalOperation` and `WalRecord` (`Wal\WalRecord.cs`).
+- [x] 3. Add `HnswWriteAheadLog` (segments, append with CRC, recovery scan, torn-tail repair, rotate, delete) (`Wal\HnswWriteAheadLog.cs`).
+- [x] 4. Add `HnswMutationBatch<T>` that applies and records operations (`Wal\HnswMutationBatch.cs`).
+- [x] 5. Integrate the WAL in `CrashSafeHnswStore<T>`: optional `WalOptions`, open + replay, append before publish.
+- [x] 6. Add checkpointing (record-count trigger, explicit `CheckpointAsync`, checkpoint after replay) and dispose of the WAL.
+- [x] 7. Add unit tests (`GraphRag.Hnsw6.Tests\WriteAheadLogTests.cs`): round trip, replay, torn tail, corruption, batch atomicity, checkpoint, idempotent replay.
+- [x] 8. Build and run the whole test project (432 tests; all WAL tests pass; `HnswBulkBuilderTests.TestAddingDocuments` is flaky only under parallel runs because it shares `data/documents.hnsw`, unrelated to the WAL).
+- [x] 9. Update this document. Not yet done (follow-ups): group commit, in-place mutation, releasing the writer gate during checkpoint I/O, one WAL per shard, throughput benchmark, crash-injection tests after each step.
+
 - Is the single-writer model enough, or is group commit needed at the start?
 - In-place mutation under a lock versus clone-per-batch for the in-memory graph.
 - Should `Compact` / rebuild (`HnswRebuildResult`) be a checkpoint trigger?
