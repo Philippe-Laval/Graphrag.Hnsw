@@ -14,7 +14,7 @@ namespace GraphRag.Hnsw;
 /// Smaller distance values indicate greater similarity.
 /// </summary>
 /// <typeparam name="T">The value associated with each vector.</typeparam>
-public sealed class HnswIndex<T> : IDisposable
+public sealed partial class HnswIndex<T> : IDisposable
 {
     private readonly int _dimensions;
     private readonly HnswOptions _options;
