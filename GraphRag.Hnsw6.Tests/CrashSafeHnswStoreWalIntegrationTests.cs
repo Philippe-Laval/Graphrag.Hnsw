@@ -166,6 +166,7 @@ public sealed class CrashSafeHnswStoreWalIntegrationTests
             .Last();
         using (var stream = new FileStream(segment, FileMode.Open, FileAccess.Write, FileShare.None))
         {
+            // truncate the last record, leaving only the first two intact
             stream.SetLength(stream.Length - 5);
         }
 
@@ -283,14 +284,20 @@ public sealed class CrashSafeHnswStoreWalIntegrationTests
             using var cts = new CancellationTokenSource();
             int searches = 0;
 
+            var readerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
             Task reader = Task.Run(() =>
             {
                 while (!cts.IsCancellationRequested)
                 {
                     Assert.IsNotEmpty(store.Search(Axis(0), k: 1));
                     Interlocked.Increment(ref searches);
+                    readerStarted.TrySetResult();
                 }
             });
+
+            // Make sure the reader is running before the writes start.
+            await readerStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             for (int i = 0; i < 20; i++)
             {
