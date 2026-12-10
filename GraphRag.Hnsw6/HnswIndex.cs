@@ -269,9 +269,8 @@ public sealed partial class HnswIndex<T> : IDisposable
     /// </summary>
     /// <param name="query">Query vector.</param>
     /// <param name="k">Maximum number of results.</param>
-    /// <param name="efSearch">
-    /// Candidate-list size. Larger values generally improve recall at the
-    /// cost of additional latency.
+    /// <param name="efSearch">Candidate-list size. 
+    /// Larger values generally improve recall at the cost of additional latency.
     /// </param>
     public IReadOnlyList<HnswSearchResult<T>> Search(
     ReadOnlySpan<float> query,

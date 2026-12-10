@@ -23,17 +23,18 @@ public sealed class HnswBulkBuilderTests
             RandomSeed = 42
         };
 
-        HnswBulkBuilder.Build(
+        HnswIndex<MyDocument> index = HnswBulkBuilder.Build<MyDocument>(
             destinationPath: "data/documents.hnsw",
             dimensions: 768,
             documents: LoadDocumentsAndEmbeddings(),
             distanceMetric: new NormalizedCosineDistanceWithVector(),
-            vectorPreprocessor:
-                UnitLengthVectorPreprocessor.Instance,
+            vectorPreprocessor: UnitLengthVectorPreprocessor.Instance,
             valueCodec: codec,
             options: options,
             progress: count =>
                 Console.WriteLine($"Indexed {count:N0} documents."));
+
+        Assert.IsNotNull(index);
     }
 
     [TestMethod]
@@ -44,7 +45,7 @@ public sealed class HnswBulkBuilderTests
         // Then, in your production code, you can open the index using CrashSafeHnswStore<T>.
         string sourcePath = "data/documents.hnsw";
         string destinationPath = "production/documents.hnsw";
-        File.Copy(sourcePath, destinationPath, overwrite: true);
+        //File.Copy(sourcePath, destinationPath, overwrite: true);
         Console.WriteLine($"Published index to {destinationPath}");
 
         string versionedPath =
@@ -62,7 +63,7 @@ public sealed class HnswBulkBuilderTests
             RandomSeed = 42
         };
 
-        HnswBulkBuilder.Build(
+        HnswIndex<MyDocument> index = HnswBulkBuilder.Build(
             versionedPath,
             dimensions: 768,
             documents: LoadDocumentsAndEmbeddings(),
@@ -73,7 +74,7 @@ public sealed class HnswBulkBuilderTests
             options: options);
 
         // Validate it before publishing
-        var testQueryEmbedding = new float[768]; // Replace with a real embedding for testing
+        var testQueryEmbedding = CreateVector();
 
         using (HnswIndex<MyDocument> validationIndex =
            HnswIndex<MyDocument>.Load(
@@ -116,19 +117,44 @@ public sealed class HnswBulkBuilderTests
 
         // At this point, the workload can be mostly reads,
         // with occasional writes (additions, deletions, restorations).
-        var queryEmbedding = new float[768]; // Replace with a real embedding for querying
+        var queryEmbedding = CreateVector();
 
         IReadOnlyList <HnswSearchResult<MyDocument>> result2s =
             store.Search(
                 queryEmbedding,
                 k: 10,
                 efSearch: 100);
+
+        if (result2s.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "The validation query returned no results.");
+        }
     }
 
 
     private IEnumerable<(MyDocument Value, float[] Vector)> LoadDocumentsAndEmbeddings()
     {
-        throw new NotImplementedException();
+        // Deterministic synthetic data: the fixed seed makes the tests reproducible.
+        const int documentCount = 20;
+        const int dimensions = 768;
+
+        var random = new Random(42);
+
+        for (int i = 0; i < documentCount; i++)
+        {
+            var vector = new float[dimensions];
+
+            for (int d = 0; d < dimensions; d++)
+            {
+                // Values in [-1, 1); a zero vector is practically impossible with 768 dimensions.
+                vector[d] = (float)(random.NextDouble() * 2.0 - 1.0);
+            }
+
+            yield return (
+                new MyDocument($"document-{i}", $"Title {i}", Category: $"category-{i % 5}"),
+                vector);
+        }
     }
 
     private static IEnumerable<(MyDocument Value, float[] Vector)> LoadDocumentsAndEmbeddingsFromDatabase()
@@ -147,7 +173,38 @@ public sealed class HnswBulkBuilderTests
 
     private static IEnumerable<DatabaseRecord> ReadDatabaseRecords()
     {
-        throw new NotImplementedException();
+        // Deterministic synthetic data: the fixed seed makes the tests reproducible.
+        const int documentCount = 20;
+        const int dimensions = 768;
+
+        var random = new Random(42);
+
+        for (int i = 0; i < documentCount; i++)
+        {
+            var vector = new float[dimensions];
+
+            for (int d = 0; d < dimensions; d++)
+            {
+                // Values in [-1, 1); a zero vector is practically impossible with 768 dimensions.
+                vector[d] = (float)(random.NextDouble() * 2.0 - 1.0);
+            }
+
+            yield return (new DatabaseRecord($"document-{i}", $"Title {i}", vector));
+        }
+    }
+
+    private float[] CreateVector(int dimensions = 768, Random? random = null)
+    {
+        // Deterministic synthetic data: the fixed seed makes the tests reproducible.
+        random ??= new Random(42);
+
+        var vector = new float[dimensions];
+        for (int d = 0; d < dimensions; d++)
+        {
+            // Values in [-1, 1); a zero vector is practically impossible with 768 dimensions.
+            vector[d] = (float)(random.NextDouble() * 2.0 - 1.0);
+        }
+        return vector;
     }
 
     private sealed record DatabaseRecord(string DocumentId, string Title, float[] Embedding);

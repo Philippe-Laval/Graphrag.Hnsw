@@ -54,7 +54,7 @@ namespace GraphRag.Hnsw6;
 /// </summary>
 public static class HnswBulkBuilder
 {
-    public static void Build<T>(
+    public static HnswIndex<T> Build<T>(
         string destinationPath,
         int dimensions,
         IEnumerable<(T Value, float[] Vector)> documents,
@@ -94,6 +94,8 @@ public static class HnswBulkBuilder
         index.Save(destinationPath, valueCodec);
 
         progress?.Invoke(count);
+
+        return index;
     }
 
     /// <summary>
