@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
-namespace GraphRag.Hnsw6.Tests;
+namespace GraphRag.Hnsw6.Tests.Sharding;
 
 [TestClass]
 public sealed class ShardedHnswIndexTest
