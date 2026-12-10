@@ -841,7 +841,7 @@ public sealed partial class HnswIndex<T> : IDisposable
 
         public int Id { get; }
 
-        public T Value { get; }
+        public T Value { get; set; }
 
         public float[] Vector { get; }
 
