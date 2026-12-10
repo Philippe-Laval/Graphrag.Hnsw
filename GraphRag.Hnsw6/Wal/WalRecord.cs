@@ -49,6 +49,11 @@ internal sealed class WalRecord
     /// </summary>
     public float[] Vector { get; }
 
+    /// <summary>
+    /// Length, in bytes, of the serialized payload for a write-ahead log add operation.
+    /// </summary>
+    /// <remarks>Includes the encoded value length prefix, encoded value bytes, vector length prefix, and
+    /// vector bytes.</remarks>
     public int PayloadLength =>
         Operation == WalOperation.Add
             ? sizeof(int) + EncodedValue.Length + sizeof(int) + (Vector.Length * sizeof(float))
