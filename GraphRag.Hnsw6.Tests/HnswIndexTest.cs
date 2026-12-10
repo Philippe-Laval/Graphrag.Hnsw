@@ -401,6 +401,98 @@ public sealed class HnswIndexTest
         }
     }
 
+    // ------------------------------------------------- Distance metrics with vectors
+
+    private static void AddColors(HnswIndex<string> index)
+    {
+        index.Add("red", [1.0f, 0.0f, 0.0f]);
+        index.Add("green", [0.0f, 1.0f, 0.0f]);
+        index.Add("blue", [0.0f, 0.0f, 1.0f]);
+        index.Add("orange", [0.9f, 0.2f, 0.0f]);
+    }
+
+    private static void AssertRedThenOrange(IReadOnlyList<HnswSearchResult<string>> results)
+    {
+        Assert.HasCount(2, results);
+        Assert.AreEqual("red", results[0].Value);
+        Assert.AreEqual("orange", results[1].Value);
+    }
+
+    [TestMethod]
+    public void TestSquaredEuclideanDistance()
+    {
+        // The vectors do not need to be preprocessed to have unit length.
+        using var index = new HnswIndex<string>(
+            dimensions: 3,
+            distanceMetric: new SquaredEuclideanDistanceWithVector(),
+            Options);
+
+        AddColors(index);
+
+        AssertRedThenOrange(index.Search(query: [1.0f, 0.1f, 0.0f], k: 2, efSearch: 100));
+    }
+
+    [TestMethod]
+    public void TestNormalizedCosineDistance()
+    {
+        // The vectors must be preprocessed to have unit length.
+        using var index = new HnswIndex<string>(
+            dimensions: 3,
+            distanceMetric: new NormalizedCosineDistanceWithVector(),
+            Options,
+            vectorPreprocessor: UnitLengthVectorPreprocessor.Instance);
+
+        AddColors(index);
+
+        AssertRedThenOrange(index.Search(query: [1.0f, 0.1f, 0.0f], k: 2, efSearch: 100));
+    }
+
+    [TestMethod]
+    public void TestCosineDistanceWithVector()
+    {
+        // The vectors do not need to be preprocessed to have unit length.
+        using var index = new HnswIndex<string>(
+            dimensions: 3,
+            distanceMetric: new CosineDistanceWithVector(),
+            Options,
+            vectorPreprocessor: null);
+
+        AddColors(index);
+
+        AssertRedThenOrange(index.Search(query: [1.0f, 0.1f, 0.0f], k: 2, efSearch: 100));
+    }
+
+    [TestMethod]
+    public void TestSaveAndLoad_version3()
+    {
+        var metric = new NormalizedCosineDistanceWithVector();
+        var preprocessor = UnitLengthVectorPreprocessor.Instance;
+        var codec = new Utf8StringValueCodec();
+        string path = NewTempPath();
+
+        try
+        {
+            using (var index = new HnswIndex<string>(
+                dimensions: 3,
+                distanceMetric: metric,
+                options: Options,
+                vectorPreprocessor: preprocessor))
+            {
+                AddColors(index);
+                index.Save(path, codec);
+            }
+
+            using HnswIndex<string> loaded = HnswIndex<string>.Load(path, metric, preprocessor, codec);
+
+            Assert.AreEqual(4, loaded.Count);
+            AssertRedThenOrange(loaded.Search(query: [1.0f, 0.1f, 0.0f], k: 2, efSearch: 100));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // ------------------------------------------------- Recommended configuration
 
     /// <summary>
