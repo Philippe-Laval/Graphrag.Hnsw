@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using GraphRag.Hnsw6.Wal;
 
 namespace GraphRag.Hnsw6;
 
@@ -45,4 +46,62 @@ public class RecoveryAtStartup
 
         return fullPrimary;
     }
+
+    /// <summary>
+    /// Resolves the snapshot (primary, or .backup fallback) and, when a write-ahead log is configured,
+    /// validates and repairs it before the store is opened.
+    /// A torn tail (truncated or bad-CRC final record, or an uncommitted final batch) is truncated and reported
+    /// through <see cref="WalRecoveryResult.TruncatedBytes"/>. Corruption in the middle of the log throws
+    /// <see cref="InvalidDataException"/> instead of silently dropping data.
+    /// Replay itself still happens in <c>CrashSafeHnswStore.OpenOrCreate</c> and is state-based (idempotent),
+    /// since the snapshot format does not store a last applied LSN.
+    /// </summary>
+    /// <param name="primaryPath">Path of the primary snapshot.</param>
+    /// <param name="walOptions">WAL options; when null only the snapshot is resolved.</param>
+    /// <param name="loadLimits">Defensive limits used to decode WAL records.</param>
+    /// <returns>The resolved snapshot path and a report of what the WAL recovery did.</returns>
+    public static WalRecoveryResult ResolveSnapshotPath(
+        string primaryPath,
+        WalOptions? walOptions,
+        HnswLoadLimits? loadLimits = null)
+    {
+        string snapshotPath = ResolveSnapshotPath(primaryPath);
+
+        if (walOptions is null)
+        {
+            return new WalRecoveryResult(snapshotPath, 0, 0);
+        }
+
+        string walDirectory = walOptions.Directory ?? snapshotPath + ".wal";
+        long sizeBefore = GetSegmentsLength(walDirectory);
+
+        using HnswWriteAheadLog wal = HnswWriteAheadLog.Open(
+            walDirectory,
+            walOptions,
+            loadLimits ?? new HnswLoadLimits(),
+            out List<WalRecord> committed);
+
+        long sizeAfter = GetSegmentsLength(walDirectory);
+
+        return new WalRecoveryResult(
+            snapshotPath,
+            committed.Count,
+            Math.Max(0, sizeBefore - sizeAfter));
+    }
+
+    private static long GetSegmentsLength(string directory) =>
+        Directory.Exists(directory)
+            ? Directory.GetFiles(directory, "wal-*.log").Sum(path => new FileInfo(path).Length)
+            : 0;
+}
+
+/// <summary>
+/// Outcome of <see cref="RecoveryAtStartup.ResolveSnapshotPath(string, WalOptions?, HnswLoadLimits?)"/>.
+/// </summary>
+/// <param name="SnapshotPath">Resolved snapshot path.</param>
+/// <param name="CommittedRecords">Committed WAL records found (to be replayed at open).</param>
+/// <param name="TruncatedBytes">Bytes dropped from a torn tail; greater than zero means a warning should be logged.</param>
+public sealed record WalRecoveryResult(string SnapshotPath, int CommittedRecords, long TruncatedBytes)
+{
+    public bool TailWasTruncated => TruncatedBytes > 0;
 }
