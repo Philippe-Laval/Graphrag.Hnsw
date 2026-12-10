@@ -192,4 +192,73 @@ public sealed class HnswIndexFindValueTest
         index.Dispose();
         Assert.ThrowsExactly<ObjectDisposedException>(() => index.Contains("red"));
     }
+
+    [TestMethod]
+    public void ChangeValue_ExistingNode_ReplacesValue()
+    {
+        using var index = CreatePopulatedIndex();
+
+        index.ChangeValue(1, "yellow");
+
+        Assert.IsTrue(index.TryGetValue(1, out string? value));
+        Assert.AreEqual("yellow", value);
+        Assert.IsTrue(index.Contains("yellow"));
+        Assert.IsFalse(index.Contains("green"));
+    }
+
+    [TestMethod]
+    public void ChangeValue_DoesNotChangeCountOrOtherNodes()
+    {
+        using var index = CreatePopulatedIndex();
+
+        index.ChangeValue(0, "crimson");
+
+        Assert.AreEqual(3, index.Count);
+        Assert.IsTrue(index.TryFindValue("green", out int greenId));
+        Assert.AreEqual(1, greenId);
+        Assert.IsTrue(index.TryFindValue("blue", out int blueId));
+        Assert.AreEqual(2, blueId);
+    }
+
+    [TestMethod]
+    public void ChangeValue_KeepsVectorAndSearchability()
+    {
+        using var index = CreatePopulatedIndex();
+
+        index.ChangeValue(2, "navy");
+
+        var results = index.Search([0f, 0f, 1f], 1);
+
+        Assert.AreEqual(1, results.Count);
+        Assert.AreEqual(2, results[0].NodeId);
+        Assert.AreEqual("navy", results[0].Value);
+    }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(3)]
+    [DataRow(100)]
+    public void ChangeValue_OutOfRangeNodeId_Throws(int nodeId)
+    {
+        using var index = CreatePopulatedIndex();
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => index.ChangeValue(nodeId, "x"));
+    }
+
+    [TestMethod]
+    public void ChangeValue_EmptyIndex_Throws()
+    {
+        using var index = CreateIndex<string>();
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => index.ChangeValue(0, "x"));
+    }
+
+    [TestMethod]
+    public void ChangeValue_AfterDispose_Throws()
+    {
+        var index = CreatePopulatedIndex();
+        index.Dispose();
+
+        Assert.ThrowsExactly<ObjectDisposedException>(() => index.ChangeValue(0, "x"));
+    }
 }

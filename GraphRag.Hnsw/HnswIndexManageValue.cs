@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -6,6 +6,27 @@ namespace GraphRag.Hnsw
 {
     public sealed partial class HnswIndex<T> : IDisposable
     {
+        /// <summary>
+        /// Replaces the value stored in the node identified by <paramref name="nodeId"/>.
+        /// The vector and graph links are left unchanged.
+        /// </summary>
+        public void ChangeValue(int nodeId, T newValue)
+        {
+            ThrowIfDisposed();
+
+            _lock.EnterWriteLock();
+            try
+            {
+                if (nodeId < 0 || nodeId >= _nodes.Count)
+                    throw new ArgumentOutOfRangeException(nameof(nodeId), "Node ID is out of range.");
+                _nodes[nodeId].Value = newValue;
+            }
+            finally
+            {
+                _lock.ExitWriteLock();
+            }
+        }
+
         /// <summary>
         /// Finds the first node whose value equals <paramref name="value"/>.
         /// This is a linear O(N) scan; it does not use the HNSW graph.
