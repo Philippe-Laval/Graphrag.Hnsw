@@ -13,6 +13,7 @@ namespace GraphRag.Hnsw
         /// <param name="value">The value to look for.</param>
         /// <param name="nodeId">The identifier of the first matching node, or -1 when none matches.</param>
         /// <param name="comparer">Optional equality comparer; the default comparer for <typeparamref name="T"/> is used when null.</param>
+        /// <returns>True when a matching node is found; otherwise, false.</returns>
         public bool TryFindValue(T value, out int nodeId, IEqualityComparer<T>? comparer = null)
         {
             ThrowIfDisposed();
