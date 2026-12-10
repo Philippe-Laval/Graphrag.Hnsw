@@ -59,17 +59,17 @@ public sealed class BenchmarkIntegrationTest
                 efConstructionValues: [100, 200, 400],
                 efSearchValues: [20, 40, 80, 120, 200]);
 
-        foreach (HnswBenchmarkConfiguration configuration
-                 in configurations)
-        {
-            Console.WriteLine(
-                $"Testing {configuration}...");
-
-            HnswBenchmarkResult result =
-                benchmark.Run(configuration);
-
-            Console.WriteLine(result);
-        }
+        //foreach (HnswBenchmarkConfiguration configuration
+        //         in configurations)
+        //{
+        //    Console.WriteLine(
+        //        $"Testing {configuration}...");
+        //
+        //    HnswBenchmarkResult result =
+        //        benchmark.Run(configuration);
+        //
+        //    Console.WriteLine(result);
+        //}
 
         // Store all results
         IReadOnlyList<HnswBenchmarkResult> results =

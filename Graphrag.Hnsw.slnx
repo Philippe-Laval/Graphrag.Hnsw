@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="GraphRag.Benchmark/GraphRag.Benchmark.csproj" Id="da681d7b-07db-4a28-9191-626573d9f5b9" />
   <Project Path="GraphRag.Hnsw.Tests/GraphRag.Hnsw.Tests.csproj" />
   <Project Path="GraphRag.Hnsw/GraphRag.Hnsw.csproj" />
   <Project Path="GraphRag.Hnsw2.Tests/GraphRag.Hnsw2.Tests.csproj" />

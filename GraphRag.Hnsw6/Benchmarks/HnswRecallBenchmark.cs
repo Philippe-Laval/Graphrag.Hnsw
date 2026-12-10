@@ -210,7 +210,10 @@ public sealed class HnswRecallBenchmark
         foreach (HnswBenchmarkConfiguration configuration
                  in configurations)
         {
-            results.Add(Run(configuration));
+            Console.WriteLine($"Testing {configuration}...");
+
+            HnswBenchmarkResult result = Run(configuration);
+            results.Add(result);
         }
 
         return results;
