@@ -7,6 +7,14 @@ public sealed class HnswIndexFindValueTest
 {
     private sealed record Doc(string Id, string Title);
 
+    private sealed class DocIdComparer : IEqualityComparer<Doc>
+    {
+        public bool Equals(Doc? x, Doc? y) =>
+            ReferenceEquals(x, y) || (x is not null && y is not null && x.Id == y.Id);
+
+        public int GetHashCode(Doc obj) => obj.Id.GetHashCode();
+    }
+
     private class Doc2
     {
         public string Id { get; set; } = string.Empty;
@@ -45,6 +53,15 @@ public sealed class HnswIndexFindValueTest
         index.Add("red", [1f, 0f, 0f]);
         index.Add("green", [0f, 1f, 0f]);
         index.Add("blue", [0f, 0f, 1f]);
+        return index;
+    }
+
+    private static HnswIndex<Doc> CreatePopulatedIndex2()
+    {
+        var index = CreateIndex<Doc>();
+        index.Add(new Doc("a", "First"), [1f, 0f, 0f]);
+        index.Add(new Doc("b", "Second"), [0f, 1f, 0f]);
+        index.Add(new Doc("c", "Third"), [0f, 0f, 1f]);
         return index;
     }
 
@@ -232,6 +249,21 @@ public sealed class HnswIndexFindValueTest
         Assert.AreEqual(1, results.Count);
         Assert.AreEqual(2, results[0].NodeId);
         Assert.AreEqual("navy", results[0].Value);
+    }
+
+    [TestMethod]
+    public void ChangeValue_KeepsVectorAndSearchability_Doc()
+    {
+        using var index = CreatePopulatedIndex2();
+
+        index.ChangeValue(2, new Doc("d", "Fourth"));
+
+        var results = index.Search([0f, 0f, 1f], 1);
+
+        Assert.AreEqual(1, results.Count);
+        Assert.AreEqual(2, results[0].NodeId);
+        Assert.AreEqual("d", results[0].Value.Id);
+        Assert.AreEqual("Fourth", results[0].Value.Title);
     }
 
     [TestMethod]
