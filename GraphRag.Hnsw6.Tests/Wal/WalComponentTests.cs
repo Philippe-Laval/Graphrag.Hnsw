@@ -192,6 +192,7 @@ public sealed class WalComponentTests
         string segment = Directory.GetFiles(directory, "wal-*.log").Single();
         using (var stream = new FileStream(segment, FileMode.Open, FileAccess.Write))
         {
+            // truncate the last record, leaving only the first one intact
             stream.SetLength(stream.Length - 3);
         }
 
