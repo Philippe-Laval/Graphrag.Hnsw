@@ -284,3 +284,35 @@ Legend: `[ ]` todo, `[~]` in progress, `[x]` done.
 - Is the single-writer model enough, or is group commit needed at the start?
 - In-place mutation under a lock versus clone-per-batch for the in-memory graph.
 - Should `Compact` / rebuild (`HnswRebuildResult`) be a checkpoint trigger?
+
+## 13. One WAL per shard (`ShardedHnswIndex` / `InProcessHnswShard`)
+
+### 13.1 Starting point
+
+`InProcessHnswShard<T>` wrapped a bare in-memory `HnswIndex<T>` (optional manual `Save`), so shards were not
+crash-safe and had no WAL, LSN or checkpoint.
+
+### 13.2 Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Where durability lives | New `CrashSafeHnswShard<T>` implementing `IHnswShard<T>`, wrapping a `CrashSafeHnswStore<T>` | Reuses the tested snapshot + WAL + recovery code; no duplicated durability logic. `InProcessHnswShard<T>` is left unchanged (still useful for volatile or bulk-built shards). |
+| WAL granularity | One store per shard, so one WAL per shard | Each `HnswWriteAheadLog` already owns its LSN sequence and segments: LSNs are independent per shard by construction. |
+| Layout on disk | `<root>/<shard-name>/index.hnsw` and `<root>/<shard-name>/index.hnsw.wal/` | A shard is self-contained and can be backed up, moved or rebuilt alone. Shard names are validated as safe single path segments. |
+| Checkpoints | Independent per shard: threshold from `WalOptions.CheckpointRecordCount` counted per shard, and `SaveAsync` maps to `CheckpointAsync` | A hot shard checkpoints without stalling the others; `ShardedHnswIndex.SaveAsync` simply checkpoints every shard. |
+| Recovery | Each shard calls `RecoveryAtStartup.ResolveSnapshotPath(path, walOptions)` before opening | Same torn-tail / mid-log corruption rules per shard. A corrupt shard fails loudly with its own exception, and the result is exposed through `Recovery`. |
+| Routing and ids | Unchanged (`StableHashShardRouter`, `ShardedNodeId`) | The shard count and names must stay stable between restarts, otherwise keys route to a different shard. Documented, not enforced. |
+| No cross-shard atomicity | Each mutation touches exactly one shard | A single-key write is atomic in its shard WAL; there is no distributed transaction, so no global LSN or two-phase commit is needed. |
+| Factory | `CrashSafeHnswShard<T>.OpenOrCreate(rootDirectory, name, ..., walOptions)` | Mirrors `CrashSafeHnswStore<T>.OpenOrCreate`. |
+
+### 13.3 Limits
+
+- Changing the number of shards requires a rebuild (existing limitation of hash routing).
+- Recovery of shards is sequential in the caller's startup code; it can be parallelised by the host.
+
+### 13.4 Steps
+
+- [x] 1. Document the decisions (this section).
+- [x] 2. Add `Sharding\CrashSafeHnswShard.cs`.
+- [x] 3. Add tests: persistence per shard, independent WALs/LSNs and checkpoints, recovery with a torn tail in one shard, end-to-end through `ShardedHnswIndex`.
+- [x] 4. Build and run the tests.
