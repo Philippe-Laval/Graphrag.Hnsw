@@ -9,6 +9,14 @@ namespace GraphRag.Hnsw6
 {
     public sealed partial class HnswIndex<T> : IDisposable
     {
+        /// <summary>
+        /// Saves the index and its nodes to a writable stream.
+        /// </summary>
+        /// <param name="destination">The destination stream to write the index data to.</param>
+        /// <param name="valueCodec">The codec used to encode node values.</param>
+        /// <param name="leaveOpen">Whether to leave the destination stream open after the index is written.</param>
+        /// <exception cref="ArgumentException">The destination stream is not writable.</exception>
+        /// <exception cref="InvalidOperationException">The value codec returns null when encoding a node value.</exception>
         public void Save(
             Stream destination,
             IHnswValueCodec<T> valueCodec,
@@ -107,6 +115,14 @@ namespace GraphRag.Hnsw6
             }
         }
 
+        /// <summary>
+        /// Saves the index atomically to the specified file path.
+        /// </summary>
+        /// <remarks>The index is written to a temporary file in the destination directory and moved to
+        /// <paramref name="path" /> only after the save completes successfully.</remarks>
+        /// <param name="path">The destination file path.</param>
+        /// <param name="valueCodec">The codec used to serialize index values.</param>
+        /// <exception cref="ArgumentException">Raised when <paramref name="path" /> is null, empty, whitespace, or has no parent directory.</exception>
         public void Save(
             string path,
             IHnswValueCodec<T> valueCodec)
@@ -171,6 +187,20 @@ namespace GraphRag.Hnsw6
             }
         }
 
+        /// <summary>
+        /// Loads an HNSW index from a persisted binary stream.
+        /// </summary>
+        /// <param name="source">The readable stream containing the persisted index.</param>
+        /// <param name="distanceMetric">The distance metric used to interpret the persisted vectors.</param>
+        /// <param name="vectorPreprocessor">The vector preprocessor used to transform vectors after loading.</param>
+        /// <param name="valueCodec">The codec used to decode the persisted node values.</param>
+        /// <param name="limits">The limits applied to persisted values and index metadata.</param>
+        /// <param name="leaveOpen">Whether to leave the source stream open after the index is loaded.</param>
+        /// <returns>The loaded HNSW index.</returns>
+        /// <exception cref="ArgumentException">The source stream is not readable.</exception>
+        /// <exception cref="InvalidDataException">The persisted index metadata or graph is invalid, the persisted metric or preprocessor differs from the
+        /// supplied implementations, or a node value cannot be decoded.</exception>
+        /// <exception cref="NotSupportedException">The persistence version or flags are unsupported.</exception>
         public static HnswIndex<T> Load(
             Stream source,
             IDistanceMetric distanceMetric,
@@ -513,6 +543,15 @@ namespace GraphRag.Hnsw6
             }
         }
 
+        /// <summary>
+        /// Loads an HNSW index from a file.
+        /// </summary>
+        /// <param name="path">The path of the file containing the serialized index.</param>
+        /// <param name="distanceMetric">The metric used to calculate distances between vectors.</param>
+        /// <param name="vectorPreprocessor">The preprocessor used for vector normalization or transformation.</param>
+        /// <param name="valueCodec">The codec used to deserialize index values.</param>
+        /// <param name="limits">The limits applied while loading the index.</param>
+        /// <returns>The HNSW index loaded from the file.</returns>
         public static HnswIndex<T> Load(
             string path,
             IDistanceMetric distanceMetric,
@@ -539,6 +578,12 @@ namespace GraphRag.Hnsw6
                 leaveOpen: false);
         }
 
+        /// <summary>
+        /// Validates the loaded graph's entry point and neighbor layer references.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The entry point is invalid, 
+        /// is not on the maximum level, or a node references a neighbor 
+        /// that does not reach the referenced layer.</exception>
         private void ValidateLoadedGraph()
         {
             if (_nodes.Count == 0)

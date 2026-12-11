@@ -16,7 +16,7 @@ internal enum WalOperation : byte
 }
 
 /// <summary>
-/// Wal record
+/// Represents a single write-ahead log record.
 /// </summary>
 internal sealed class WalRecord
 {

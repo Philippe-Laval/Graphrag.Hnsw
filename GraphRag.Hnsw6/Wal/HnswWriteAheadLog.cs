@@ -44,11 +44,26 @@ internal sealed class HnswWriteAheadLog : IDisposable
 
     private FileStream _stream;
     private string _currentPath;
+    /// <summary>
+    /// Gets or sets the log sequence number for the next entry.
+    /// </summary>
     private ulong _nextLsn;
     private bool _currentHasRecords;
     private long _lastFlushTicks;
     private bool _disposed;
 
+    /// <summary>
+    /// Initializes a write-ahead log with its storage, configuration, and recovery state.
+    /// </summary>
+    /// <param name="directory">The directory containing the write-ahead log files.</param>
+    /// <param name="options">The options controlling write-ahead log behavior.</param>
+    /// <param name="limits">The limits applied when loading the write-ahead log.</param>
+    /// <param name="livePaths">The paths to write-ahead log files that remain live.</param>
+    /// <param name="stream">The file stream for the current write-ahead log file.</param>
+    /// <param name="currentPath">The path to the current write-ahead log file.</param>
+    /// <param name="nextLsn">The log sequence number assigned to the next record.</param>
+    /// <param name="currentHasRecords">Whether the current write-ahead log file contains records.</param>
+    /// <param name="recordsSinceCheckpoint">The number of records written since the most recent checkpoint.</param>
     private HnswWriteAheadLog(
         string directory,
         WalOptions options,
@@ -82,6 +97,12 @@ internal sealed class HnswWriteAheadLog : IDisposable
     /// <summary>
     /// Opens the log, repairs a torn tail and returns the committed records in order.
     /// </summary>
+    /// <param name="directory">The directory containing the write-ahead log files.</param>
+    /// <param name="options">The options controlling write-ahead log behavior.</param>
+    /// <param name="limits">The limits applied when loading the write-ahead log.</param>
+    /// <param name="committedRecords">The list to populate with committed records.</param>
+    /// <returns>The opened write-ahead log.</returns>
+    /// <exception cref="InvalidDataException"></exception>
     public static HnswWriteAheadLog Open(
         string directory,
         WalOptions options,
@@ -220,6 +241,7 @@ internal sealed class HnswWriteAheadLog : IDisposable
     /// <summary>
     /// Appends one atomic batch (the records followed by a commit marker).
     /// </summary>
+    /// <param name="records">The records to append as a single atomic batch.</param>
     public void Append(IReadOnlyList<WalRecord> records)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -232,6 +254,7 @@ internal sealed class HnswWriteAheadLog : IDisposable
 
         int maxPayload = GetMaximumPayload(_limits);
 
+        // Validate the records before writing to avoid leaving a torn batch in the log.
         foreach (WalRecord record in records)
         {
             if (record.Operation == WalOperation.Commit || record.PayloadLength > maxPayload)
@@ -241,6 +264,7 @@ internal sealed class HnswWriteAheadLog : IDisposable
             }
         }
 
+        // Rotate the segment if it has records and is at or above the maximum size.
         if (_currentHasRecords && _stream.Length >= _options.MaximumSegmentBytes)
         {
             Rotate();
@@ -337,6 +361,9 @@ internal sealed class HnswWriteAheadLog : IDisposable
         }
     }
 
+    /// <summary>
+    /// Closes the current segment and creates a new segment starting at the next log sequence number.
+    /// </summary>
     private void Rotate()
     {
         _stream.Flush(flushToDisk: true);
@@ -348,6 +375,11 @@ internal sealed class HnswWriteAheadLog : IDisposable
         _currentHasRecords = false;
     }
 
+    /// <summary>
+    /// Flushes the write-ahead log stream according to the configured durability policy.
+    /// </summary>
+    /// <remarks>Uses a disk flush immediately in always-durability mode 
+    /// or after the configured flush interval.</remarks>
     private void FlushAccordingToPolicy()
     {
         if (_options.DurabilityMode == WalDurabilityMode.Always)
@@ -465,6 +497,17 @@ internal sealed class HnswWriteAheadLog : IDisposable
         buffer.Advance(total);
     }
 
+    /// <summary>
+    /// Scans a WAL segment and validates and decodes its records.
+    /// </summary>
+    /// <remarks>Torn record headers or tails are tolerated only when the segment is incomplete.</remarks>
+    /// <param name="path">The path of the WAL file.</param>
+    /// <param name="data">The bytes in the WAL segment.</param>
+    /// <param name="expectedLsn">The log sequence number expected for the first record.</param>
+    /// <param name="isLast">Whether the segment is the final segment in the WAL.</param>
+    /// <param name="maxPayload">The maximum permitted payload length, in bytes.</param>
+    /// <param name="limits">The limits applied when decoding WAL records.</param>
+    /// <returns>The validated records decoded from the segment.</returns>
     private static List<ScannedRecord> ScanSegment(
         string path,
         byte[] data,
@@ -553,6 +596,17 @@ internal sealed class HnswWriteAheadLog : IDisposable
         return records;
     }
 
+    /// <summary>
+    /// Decodes a write-ahead log record and validates its payload.
+    /// </summary>
+    /// <remarks>Throws an exception when the operation is unknown or the payload is malformed.</remarks>
+    /// <param name="path">The path of the write-ahead log file.</param>
+    /// <param name="position">The record position within the write-ahead log file.</param>
+    /// <param name="operation">The operation represented by the record.</param>
+    /// <param name="nodeId">The identifier of the node associated with the record.</param>
+    /// <param name="payload">The encoded record payload.</param>
+    /// <param name="limits">The limits used to validate payload values and vector dimensions.</param>
+    /// <returns>The decoded write-ahead log record.</returns>
     private static WalRecord DecodeRecord(
         string path,
         int position,

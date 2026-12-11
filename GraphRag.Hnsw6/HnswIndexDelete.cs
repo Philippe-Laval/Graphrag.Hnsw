@@ -9,6 +9,9 @@ public sealed partial class HnswIndex<T> : IDisposable
     private int _activeCount;
     private int _deletedCount;
 
+    /// <summary>
+    /// Gets the number of nodes in the index.
+    /// </summary>
     public int Count
     {
         get
@@ -72,6 +75,9 @@ public sealed partial class HnswIndex<T> : IDisposable
         }
     }
 
+    /// <summary>
+    /// Gets the proportion of nodes marked as deleted.
+    /// </summary>
     public double DeletedRatio
     {
         get
@@ -99,6 +105,7 @@ public sealed partial class HnswIndex<T> : IDisposable
     /// The node remains in the graph and may still be traversed during search,
     /// but it will not be returned as a result or selected as a new neighbor.
     /// </summary>
+    /// <param name="nodeId">The identifier of the node to delete.</param>
     /// <returns>
     /// True when the node was deleted; false when it did not exist or had
     /// already been deleted.
@@ -135,6 +142,12 @@ public sealed partial class HnswIndex<T> : IDisposable
         }
     }
 
+    /// <summary>
+    /// Gets whether the specified node is marked as deleted.
+    /// </summary>
+    /// <param name="nodeId">The identifier of the node to check.</param>
+    /// <returns>true if the node is marked as deleted; otherwise, false.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The node identified by nodeId does not exist.</exception>
     public bool IsDeleted(int nodeId)
     {
         ThrowIfDisposed();
@@ -164,6 +177,8 @@ public sealed partial class HnswIndex<T> : IDisposable
     ///
     /// Its original graph edges are retained, so restoration is inexpensive.
     /// </summary>
+    /// <param name="nodeId">The identifier of the node to restore.</param>
+    /// <returns><see langword="true"/> when the node is restored successfully; otherwise, <see langword="false"/>.</returns>
     public bool Restore(int nodeId)
     {
         ThrowIfDisposed();
@@ -213,6 +228,8 @@ public sealed partial class HnswIndex<T> : IDisposable
     /// use stable application identifiers stored in T rather than treating 
     /// the internal HNSW node ID as a permanent document ID.
     /// </summary>
+    /// <param name="randomSeed">Optional random seed for reproducible rebuilds.</param>
+    /// <returns>The result of the rebuild operation, including the new index and a mapping from old node IDs to new node IDs.</returns>    
     public HnswRebuildResult<T> Rebuild(
         int? randomSeed = null)
     {
@@ -292,10 +309,10 @@ public sealed partial class HnswIndex<T> : IDisposable
     /// <summary>
     /// Optional rebuild policy
     /// </summary>
-    /// <param name="deletedRatioThreshold"></param>
-    /// <param name="minimumDeletedNodes"></param>
-    /// <returns></returns>
-    /// <exception cref="ArgumentOutOfRangeException"></exception>
+    /// <param name="deletedRatioThreshold">The ratio of deleted nodes to total nodes that triggers a rebuild.</param>
+    /// <param name="minimumDeletedNodes">The minimum number of deleted nodes required to consider a rebuild.</param>
+    /// <returns><see langword="true"/> if the index should be rebuilt; otherwise, <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when deletedRatioThreshold is not in the range (0, 1] or minimumDeletedNodes is negative.</exception>
     public bool ShouldRebuild(
             double deletedRatioThreshold = 0.20,
             int minimumDeletedNodes = 1_000)

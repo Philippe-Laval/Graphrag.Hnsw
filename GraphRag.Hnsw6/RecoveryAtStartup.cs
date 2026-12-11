@@ -12,9 +12,9 @@ public class RecoveryAtStartup
     /// If a backup file exists, rename it to the primary file.
     /// This ensures that the system can recover from a previous failure by using the backup file if necessary.
     /// </summary>
-    /// <param name="primaryPath"></param>
+    /// <param name="primaryPath">The path to the primary snapshot file.</param>
     /// <returns>Use the resolved path before OpenOrCreate</returns>
-    /// <exception cref="ArgumentException"></exception>
+    /// <exception cref="ArgumentException">Thrown when the primaryPath has no parent directory.</exception>
     public static string ResolveSnapshotPath(string primaryPath)
     {
         string fullPrimary =
@@ -30,11 +30,13 @@ public class RecoveryAtStartup
             directory,
             $".{Path.GetFileName(fullPrimary)}.backup");
 
+        // If the primary file exists, return it. 
         if (File.Exists(fullPrimary))
         {
             return fullPrimary;
         }
 
+        // If the primary file does not exist, but a backup file exists, rename the backup to the primary.
         if (File.Exists(backupPath))
         {
             File.Move(
@@ -89,6 +91,12 @@ public class RecoveryAtStartup
             Math.Max(0, sizeBefore - sizeAfter));
     }
 
+    /// <summary>
+    /// Calculates the combined length of the WAL log files in a directory.
+    /// </summary>
+    /// <param name="directory">The directory containing the WAL log files.</param>
+    /// <returns>The total length, in bytes, of the files matching the <c>wal-*.log</c> pattern; or 0 if the directory does not
+    /// exist.</returns>
     private static long GetSegmentsLength(string directory) =>
         Directory.Exists(directory)
             ? Directory.GetFiles(directory, "wal-*.log").Sum(path => new FileInfo(path).Length)

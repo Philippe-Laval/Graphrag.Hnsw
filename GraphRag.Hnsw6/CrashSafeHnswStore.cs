@@ -28,6 +28,18 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     private SnapshotHolder _current;
     private int _disposed;
 
+    /// <summary>
+    /// Initializes a crash-safe HNSW store with its snapshot, 
+    /// index dependencies, and write-ahead logging configuration.
+    /// </summary>
+    /// <param name="snapshotPath">The path of the snapshot file.</param>
+    /// <param name="initialIndex">The initial HNSW index.</param>
+    /// <param name="distanceMetric">The metric used to calculate distances between vectors.</param>
+    /// <param name="vectorPreprocessor">The preprocessor applied to vectors before indexing or searching.</param>
+    /// <param name="valueCodec">The codec used to serialize and deserialize stored values.</param>
+    /// <param name="loadLimits">The limits applied when loading the snapshot.</param>
+    /// <param name="wal">The write-ahead log used to protect index updates.</param>
+    /// <param name="walOptions">The options controlling write-ahead logging.</param>
     private CrashSafeHnswStore(
         string snapshotPath,
         HnswIndex<T> initialIndex,
@@ -48,6 +60,19 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         _current = new SnapshotHolder(initialIndex);
     }
 
+    /// <summary>
+    /// Opens an existing crash-safe HNSW store from a snapshot or creates a new store when the snapshot does not exist.
+    /// </summary>
+    /// <param name="snapshotPath">The path of the snapshot file.</param>
+    /// <param name="dimensions">The number of dimensions for vectors in a newly created index.</param>
+    /// <param name="distanceMetric">The metric used to calculate distances between vectors.</param>
+    /// <param name="vectorPreprocessor">The preprocessor applied to vectors before indexing or searching.</param>
+    /// <param name="valueCodec">The codec used to serialize and deserialize stored values.</param>
+    /// <param name="options">The options used to configure a newly created HNSW index.</param>
+    /// <param name="loadLimits">The limits applied while loading a snapshot or write-ahead log.</param>
+    /// <param name="walOptions">The options used to open and configure the write-ahead log.</param>
+    /// <returns>A crash-safe HNSW store backed by the snapshot and optional write-ahead log.</returns>
+    /// <exception cref="ArgumentException">The snapshot path is null, empty, whitespace, or has no parent directory.</exception>
     public static CrashSafeHnswStore<T> OpenOrCreate(
         string snapshotPath,
         int dimensions,
@@ -99,6 +124,8 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         HnswWriteAheadLog? wal = null;
         int replayedRecords = 0;
 
+        // Replay the write-ahead log if it exists.
+        // The log is replayed on top of the snapshot to restore the index to its last committed state.
         if (walOptions is not null)
         {
             try
@@ -143,6 +170,9 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     /// Replays committed log records on a freshly loaded snapshot. Replay is idempotent:
     /// an Add whose node ID already exists is skipped, and Delete / Restore are set-state operations.
     /// </summary>
+    /// <param name="index">The HNSW index to replay the log on.</param>
+    /// <param name="records">The committed log records to replay.</param>
+    /// <param name="valueCodec">The codec used to decode values from the log.</param>
     private static void ReplayWal(
         HnswIndex<T> index,
         List<WalRecord> records,
@@ -227,6 +257,9 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     ///
     /// For high ingestion rates, prefer ApplyBatchAsync.
     /// </summary>
+    /// <param name="value">The value to add.</param>
+    /// <param name="vector">The vector associated with the value.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation while adding the value.</param>
     public async ValueTask<int> AddAsync(
         T value,
         ReadOnlyMemory<float> vector,
@@ -246,6 +279,12 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         return addedNodeId;
     }
 
+    /// <summary>
+    /// Deletes the node identified by the specified node ID.
+    /// </summary>
+    /// <param name="nodeId">The ID of the node to delete.</param>
+    /// <param name="cancellationToken">A token to observe while waiting for the deletion transaction to complete.</param>
+    /// <returns><see langword="true"/> if the node was deleted; otherwise, <see langword="false"/>.</returns>
     public async ValueTask<bool> DeleteAsync(
         int nodeId,
         CancellationToken cancellationToken = default)
@@ -262,6 +301,12 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         return deleted;
     }
 
+    /// <summary>
+    /// Restores the specified node.
+    /// </summary>
+    /// <param name="nodeId">The identifier of the node to restore.</param>
+    /// <param name="cancellationToken">A cancellation token that can be used to cancel the restore operation.</param>
+    /// <returns><see langword="true"/> when the node is restored; otherwise, <see langword="false"/>.</returns>
     public async ValueTask<bool> RestoreAsync(
         int nodeId,
         CancellationToken cancellationToken = default)
@@ -285,6 +330,8 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     /// Not supported when the write-ahead log is enabled because direct index
     /// mutations cannot be logged; use ApplyTransactionAsync instead.
     /// </summary>
+    /// <param name="mutations">The mutations to apply to the HNSW index.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation while applying the mutations.</param>
     public ValueTask ApplyBatchAsync(
         Action<HnswIndex<T>> mutations,
         CancellationToken cancellationToken = default)
@@ -310,6 +357,8 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     /// Applies several mutations as one atomic transaction. With the write-ahead log enabled,
     /// the whole batch is logged and committed as a single unit before it becomes visible.
     /// </summary>
+    /// <param name="mutations">The mutations to apply to the HNSW index.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation while applying the mutations.</param>
     public ValueTask ApplyTransactionAsync(
         Action<HnswMutationBatch<T>> mutations,
         CancellationToken cancellationToken = default)
@@ -333,6 +382,7 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
     /// Writes a full snapshot of the current generation and truncates the write-ahead log.
     /// Does nothing when the write-ahead log is disabled (every mutation already saves a snapshot).
     /// </summary>
+    /// <param name="cancellationToken">A token to monitor for cancellation while checkpointing.</param>
     public async ValueTask CheckpointAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -355,7 +405,12 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         }
     }
 
-    // Must be called while holding the writer gate (or before the store is shared).
+    /// <summary>
+    /// Persists the current snapshot and checkpoints the write-ahead log when one is available.
+    /// Must be called while holding the writer gate (or before the store is shared).
+    /// </summary>
+    /// <remarks>The snapshot is persisted before the write-ahead log is checkpointed.</remarks>
+    /// <param name="cancellationToken">A token to monitor for cancellation while persisting the snapshot.</param>
     private void CheckpointCore(CancellationToken cancellationToken)
     {
         if (_wal is null)
@@ -373,6 +428,13 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         _wal.Checkpoint();
     }
 
+    /// <summary>
+    /// Applies a graph mutation to a cloned index, persists it, and atomically publishes the new index generation.
+    /// </summary>
+    /// <remarks>The mutation is durable before the candidate generation becomes visible to readers.</remarks>
+    /// <param name="mutation">The function that applies the mutation to the candidate index and returns the write-ahead log records.</param>
+    /// <param name="cancellationToken">The token that can be used to request cancellation of the operation.</param>
+    /// <returns>A task that represents the asynchronous mutation operation.</returns>
     private async ValueTask ApplyMutationAsync(
         Func<HnswIndex<T>, IReadOnlyList<WalRecord>> mutation,
         CancellationToken cancellationToken)
@@ -456,6 +518,13 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Creates an exact clone of the source HNSW index.
+    /// </summary>
+    /// <remarks>Preserves the graph structure, levels, edges, tombstones, and PRNG state.</remarks>
+    /// <param name="source">The HNSW index to clone.</param>
+    /// <param name="cancellationToken">The token that cancels the clone operation.</param>
+    /// <returns>A new HnswIndex<T> containing the source index data.</returns>
     private HnswIndex<T> CloneIndex(
         HnswIndex<T> source,
         CancellationToken cancellationToken)
@@ -484,6 +553,13 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
             leaveOpen: true);
     }
 
+    /// <summary>
+    /// Persists the candidate HNSW index to a snapshot file.
+    /// Creates a temporary file, flushes it to disk, and then atomically replaces the existing snapshot file.
+    /// Creates a backup file (.backup) of the previous snapshot if it exists.
+    /// </summary>
+    /// <param name="candidate">The HNSW index to persist.</param>
+    /// <param name="cancellationToken">The token that cancels the persist operation.</param>
     private void PersistCandidate(
         HnswIndex<T> candidate,
         CancellationToken cancellationToken)
@@ -528,6 +604,7 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            // Atomically replace the existing snapshot file with the new one.
             ReplaceSnapshotFile(
                 temporaryPath,
                 _snapshotPath,
@@ -539,6 +616,14 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Replaces the destination snapshot file with a temporary snapshot file.
+    /// </summary>
+    /// <remarks>Moves the temporary file directly when no destination file exists. 
+    /// If file replacement is unsupported, overwrites the destination as a fallback.</remarks>
+    /// <param name="temporaryPath">The path of the temporary snapshot file.</param>
+    /// <param name="destinationPath">The path of the snapshot file to replace.</param>
+    /// <param name="backupPath">The path for storing the previous snapshot file.</param>
     private static void ReplaceSnapshotFile(
         string temporaryPath,
         string destinationPath,
@@ -602,6 +687,10 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Deletes the specified file if it exists, ignoring cleanup failures.
+    /// </summary>
+    /// <param name="path">The path of the file to delete.</param>
     private static void TryDeleteFile(string path)
     {
         try
@@ -650,6 +739,11 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Manages access to an HNSW index snapshot and disposes it when retired and no active leases remain.
+    /// </summary>
+    /// <remarks>Acquiring a lease prevents disposal until the lease is released. Retirement prevents new
+    /// leases and defers disposal until all existing leases are released.</remarks>
     private sealed class SnapshotHolder
     {
         private readonly HnswIndex<T> _index;
@@ -720,6 +814,9 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
             }
         }
 
+        /// <summary>
+        /// Disposes the HNSW index if it has not already been disposed.
+        /// </summary>
         private void DisposeIndex()
         {
             if (Interlocked.Exchange(
@@ -731,6 +828,11 @@ public sealed class CrashSafeHnswStore<T> : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Represents a lease that keeps an HNSW index snapshot available until released.
+    /// </summary>
+    /// <remarks>Disposing the lease releases its snapshot reference. Accessing the index after disposal
+    /// throws an <see cref="ObjectDisposedException"/>.</remarks>
     private sealed class SnapshotLease : IDisposable
     {
         private SnapshotHolder? _holder;
